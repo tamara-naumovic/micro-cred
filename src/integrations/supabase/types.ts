@@ -23,6 +23,7 @@ export type Database = {
           id: string
           text: string
         }
+        ComputedFields: never
         Insert: {
           application_id: string
           author_id?: string | null
@@ -58,6 +59,7 @@ export type Database = {
           detail: string | null
           id: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_name: string
@@ -95,6 +97,7 @@ export type Database = {
           template_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           earner_id: string
@@ -148,6 +151,7 @@ export type Database = {
           id: string
           target: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_id?: string | null
@@ -181,6 +185,7 @@ export type Database = {
           transaction_hash: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           created_at?: string
@@ -233,6 +238,7 @@ export type Database = {
           transaction_hash: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           created_at?: string
@@ -288,6 +294,7 @@ export type Database = {
           transaction_hash: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           anchored_at?: string | null
           attempt_count?: number
@@ -355,6 +362,7 @@ export type Database = {
           supersede_tx_hash: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           completed_at?: string | null
@@ -425,6 +433,7 @@ export type Database = {
           credential_id: string
           secret: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           credential_id: string
@@ -507,6 +516,7 @@ export type Database = {
           vc_id: string | null
           vc_json: Json | null
         }
+        ComputedFields: never
         Insert: {
           accepted_at?: string | null
           canonical_payload?: Json | null
@@ -668,6 +678,7 @@ export type Database = {
           id: string
           organization_id: string
         }
+        ComputedFields: never
         Insert: {
           assigned_by?: string | null
           created_at?: string
@@ -708,6 +719,7 @@ export type Database = {
           postponed_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           anonymous_export_id?: string
           campaign_id: string
@@ -775,6 +787,7 @@ export type Database = {
           updated_at: string
           verification_rule: string | null
         }
+        ComputedFields: never
         Insert: {
           active_duration_ms?: number
           assignment_id: string
@@ -865,6 +878,7 @@ export type Database = {
           use_questionnaire_url: string | null
           version: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -901,6 +915,7 @@ export type Database = {
           occurred_at: string
           policy_version: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           assignment_id: string
@@ -932,18 +947,19 @@ export type Database = {
           client_event_id: string | null
           event_type: string
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           occurred_at: string
           session_id: string | null
           source: string
         }
+        ComputedFields: never
         Insert: {
           assignment_id: string
           attempt_id?: string | null
           client_event_id?: string | null
           event_type: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           occurred_at?: string
           session_id?: string | null
           source?: string
@@ -954,7 +970,7 @@ export type Database = {
           client_event_id?: string | null
           event_type?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           occurred_at?: string
           session_id?: string | null
           source?: string
@@ -1002,6 +1018,7 @@ export type Database = {
           title_sr: string
           version: string
         }
+        ComputedFields: never
         Insert: {
           branch_group?: string | null
           code: string
@@ -1050,6 +1067,7 @@ export type Database = {
           started_at: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           assignment_id: string
           device_category?: string | null
@@ -1093,6 +1111,7 @@ export type Database = {
           title: string
           title_key: string | null
         }
+        ComputedFields: never
         Insert: {
           body: string
           body_key?: string | null
@@ -1144,6 +1163,7 @@ export type Database = {
           type: Database["public"]["Enums"]["organization_type"]
           website: string | null
         }
+        ComputedFields: never
         Insert: {
           about?: string | null
           accreditation_document_url?: string | null
@@ -1177,6 +1197,7 @@ export type Database = {
           id: string
           type: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description: string
@@ -1205,6 +1226,7 @@ export type Database = {
           student_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           about?: string | null
           avatar_url?: string | null
@@ -1248,6 +1270,7 @@ export type Database = {
           submitted_at: string
           type: Database["public"]["Enums"]["organization_type"]
         }
+        ComputedFields: never
         Insert: {
           applicant_user_id?: string | null
           contact_email: string
@@ -1293,6 +1316,7 @@ export type Database = {
           transaction_hash: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           created_at?: string
@@ -1339,6 +1363,7 @@ export type Database = {
           template_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           assigned_by?: string | null
           created_at?: string
@@ -1383,6 +1408,7 @@ export type Database = {
           transaction_hash: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           anchored_at?: string | null
           attempt_count?: number
@@ -1433,7 +1459,7 @@ export type Database = {
       }
       template_versions: {
         Row: {
-          canonical_payload: Json
+          canonical_payload: NonNullable<Json>
           created_at: string
           document_hash: string
           id: string
@@ -1444,8 +1470,9 @@ export type Database = {
           template_ref: string
           version: string
         }
+        ComputedFields: never
         Insert: {
-          canonical_payload: Json
+          canonical_payload: NonNullable<Json>
           created_at?: string
           document_hash: string
           id?: string
@@ -1457,7 +1484,7 @@ export type Database = {
           version: string
         }
         Update: {
-          canonical_payload?: Json
+          canonical_payload?: NonNullable<Json>
           created_at?: string
           document_hash?: string
           id?: string
@@ -1523,6 +1550,7 @@ export type Database = {
           updated_at: string
           version: string
         }
+        ComputedFields: never
         Insert: {
           assessment?: string
           blockchain_status?: string
@@ -1629,6 +1657,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1669,7 +1698,10 @@ export type Database = {
         Args: { _assignment_id: string }
         Returns: boolean
       }
-      eval_record_logout: { Args: never; Returns: undefined }
+      eval_record_logout: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       eval_record_share_visit: {
         Args: { _kind: string; _token: string }
         Returns: undefined
