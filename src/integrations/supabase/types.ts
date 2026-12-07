@@ -1688,6 +1688,11 @@ export type Database = {
     }
     Functions: {
       can_access_application: { Args: { _app_id: string }; Returns: boolean }
+      can_read_accreditation_document: {
+        Args: { _path: string }
+        Returns: boolean
+      }
+      can_read_qa_document: { Args: { _path: string }; Returns: boolean }
       can_view_profile: { Args: { _profile_id: string }; Returns: boolean }
       eval_finalize_attempt: { Args: { _attempt_id: string }; Returns: string }
       eval_owns_active_assignment: {
