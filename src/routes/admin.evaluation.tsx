@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { supabase } from "@/integrations/supabase/client";
 import { useStore } from "@/lib/store";
-import { computeScenarioMetrics, dedupeEvents } from "@/lib/evaluation/logic";
+import { computeInteractionMetrics, computeScenarioMetrics, dedupeEvents, INTERACTION_V2_MODE, INTERACTION_V2_SCENARIO_VERSION } from "@/lib/evaluation/logic";
 import { loadEarnerScenarios, loadEarnerScenarioVersions } from "@/lib/evaluation/scenarios";
 
 export const Route = createFileRoute("/admin/evaluation")({
@@ -43,7 +43,7 @@ const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`
 async function readAllEvents(assignmentIds: string[]) {
   const out: Row[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from("evaluation_events").select("attempt_id, event_type, occurred_at")
+    const { data, error } = await db.from("evaluation_events").select("attempt_id, event_type, source, occurred_at, metadata")
       .in("assignment_id", assignmentIds).order("occurred_at").order("id").range(from, from + 999);
     if (error) throw new Error(error.message);
     out.push(...(data ?? []));
@@ -68,7 +68,7 @@ function EvaluationAdmin() {
   const [exporting, setExporting] = useState(false);
   const [exportFile, setExportFile] = useState<{ blob: Blob; name: string; campaignId: string; language: string } | null>(null);
   const [versions, setVersions] = useState<string[]>([]);
-  const [form, setForm] = useState({ name: "", version: "v1", starts_at: "", ends_at: "", use_questionnaire_url: "" });
+  const [form, setForm] = useState({ name: "", version: "v1", evaluation_mode: "standard", starts_at: "", ends_at: "", use_questionnaire_url: "" });
 
   const loadCampaigns = useCallback(async () => {
     const { data } = await db.from("evaluation_campaigns").select("*").order("created_at", { ascending: false });
@@ -122,18 +122,19 @@ function EvaluationAdmin() {
   const createCampaign = async () => {
     if (!form.name.trim() || !form.version.trim()) return;
     const { error } = await db.from("evaluation_campaigns").insert({
-      name: form.name.trim(), version: form.version.trim(),
+      name: form.name.trim(), version: form.version.trim(), evaluation_mode: form.evaluation_mode,
       starts_at: form.starts_at ? new Date(form.starts_at).toISOString() : new Date().toISOString(),
       ends_at: form.ends_at ? new Date(form.ends_at).toISOString() : null,
       use_questionnaire_url: form.use_questionnaire_url.trim() || null, created_by: activeUser?.id,
     });
     if (error) return toast.error(error.message);
-    setForm({ name: "", version: versions.includes("v1") ? "v1" : versions[0] ?? "", starts_at: "", ends_at: "", use_questionnaire_url: "" });
+    setForm({ name: "", version: versions.includes("v1") ? "v1" : versions[0] ?? "", evaluation_mode: "standard", starts_at: "", ends_at: "", use_questionnaire_url: "" });
     setCampaignId(null);
     await loadCampaigns();
   };
 
   const camp = campaigns.find((c) => c.id === campaignId);
+  const isInteractionV2 = camp?.evaluation_mode === INTERACTION_V2_MODE;
   const toggleCampaign = async () => {
     if (!camp) return;
     await db.from("evaluation_campaigns").update({ status: camp.status === "active" ? "closed" : "active" }).eq("id", camp.id);
@@ -178,7 +179,13 @@ function EvaluationAdmin() {
   // Same formulas as the XLSX export (computeScenarioMetrics over deduplicated events).
   const summary = useMemo(() => scenarios.map((s) => {
     const list = attempts.filter((a) => a.scenario_id === s.id);
-    return { code: s.code, title: sr ? s.title_sr : s.title_en, ...computeScenarioMetrics(list as any, events as any) };
+    const ids = new Set(list.map((a) => a.id));
+    return {
+      code: s.code,
+      title: sr ? s.title_sr : s.title_en,
+      ...computeScenarioMetrics(list as any, events as any),
+      interaction: computeInteractionMetrics(events.filter((e) => e.attempt_id && ids.has(e.attempt_id)) as any),
+    };
   }), [scenarios, attempts, events, sr]);
 
   const pseudo = (assignmentId: string) => assignments.find((a) => a.id === assignmentId)?.anonymous_export_id ?? "";
@@ -242,13 +249,31 @@ function EvaluationAdmin() {
               <button key={c.id} onClick={() => { setCampaignId(c.id); setSelected(null); }}
                 className={`w-full rounded-md border p-2 text-left text-sm ${c.id === campaignId ? "border-primary bg-accent" : "border-border"}`}>
                 <div className="font-medium">{c.name}</div>
-                <div className="text-xs text-muted-foreground">{c.version} · {c.status === "active" ? t("admin.active") : t("admin.closed")}</div>
+                <div className="text-xs text-muted-foreground">{c.evaluation_mode === INTERACTION_V2_MODE ? t("admin.modeV2") : t("admin.modeStandard")} · {c.version} · {c.status === "active" ? t("admin.active") : t("admin.closed")}</div>
               </button>
             ))}
             <div className="space-y-2 border-t border-border pt-3">
               <div className="text-sm font-medium">{t("admin.newCampaign")}</div>
               <Input placeholder={t("admin.name")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              <Input aria-label={t("admin.version")} placeholder={t("admin.version")} value={form.version} onChange={(e) => setForm({ ...form, version: e.target.value })} />
+              <Label className="text-xs" htmlFor="evaluation-mode">{t("admin.mode")}</Label>
+              <Select
+                value={form.evaluation_mode}
+                onValueChange={(evaluation_mode) => setForm({
+                  ...form,
+                  evaluation_mode,
+                  version: evaluation_mode === INTERACTION_V2_MODE
+                    ? INTERACTION_V2_SCENARIO_VERSION
+                    : versions.includes("v1") ? "v1" : versions.find((v) => v !== INTERACTION_V2_SCENARIO_VERSION) ?? "v1",
+                })}
+              >
+                <SelectTrigger id="evaluation-mode"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="standard">{t("admin.modeStandard")}</SelectItem>
+                  <SelectItem value={INTERACTION_V2_MODE}>{t("admin.modeV2")}</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">{form.evaluation_mode === INTERACTION_V2_MODE ? t("admin.modeV2Description") : t("admin.modeStandardDescription")}</p>
+              <Input aria-label={t("admin.version")} placeholder={t("admin.version")} value={form.version} disabled={form.evaluation_mode === INTERACTION_V2_MODE} onChange={(e) => setForm({ ...form, version: e.target.value })} />
               {versions.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {versions.map((version) => (
@@ -347,7 +372,10 @@ function EvaluationAdmin() {
                     <TableCell>{secs(Number(a.active_duration_ms))}</TableCell>
                     <TableCell>{a.help_count}</TableCell>
                     <TableCell>{a.instructor_help_count}</TableCell>
-                    <TableCell className="max-w-xs truncate text-xs">{a.feedback_text}</TableCell>
+                    <TableCell className="max-w-xs truncate text-xs">
+                      {a.feedback_text}
+                      {isInteractionV2 && a.auto_score_details?.missing ? <div className="mt-1 text-muted-foreground">{t("admin.missingChecks")}: {a.auto_score_details.missing}</div> : null}
+                    </TableCell>
                   </TableRow>
                 ))}
                 {!selectedAttempts.length && <TableRow><TableCell colSpan={8} className="text-sm text-muted-foreground">{t("admin.none")}</TableCell></TableRow>}
@@ -372,6 +400,7 @@ function EvaluationAdmin() {
                 <TableHead title={t("admin.helpRateTip")}>{t("admin.helpRate")}</TableHead>
                 <TableHead title={t("admin.instructorRateTip")}>{t("admin.instructorRate")}</TableHead>
                 <TableHead>{t("admin.errorCount")}</TableHead>
+                {isInteractionV2 && <><TableHead>{t("admin.hovers")}</TableHead><TableHead>{t("admin.clicks")}</TableHead></>}
               </TableRow></TableHeader>
               <TableBody>
                 {summary.map((r) => (
@@ -386,6 +415,7 @@ function EvaluationAdmin() {
                     <TableCell>{r.helpedAttempts}/{r.attempts} <span className="text-xs text-muted-foreground">{pct(r.helpRate)}</span></TableCell>
                     <TableCell>{r.instructorReceivedAttempts}/{r.attempts} <span className="text-xs text-muted-foreground">{pct(r.instructorRate)} · {t("admin.requested")}: {r.instructorRequestedAttempts}</span></TableCell>
                     <TableCell className="text-xs text-muted-foreground">{t("admin.notMeasured")}</TableCell>
+                    {isInteractionV2 && <><TableCell>{r.interaction.hoverCount} <span className="text-xs text-muted-foreground">({secs(r.interaction.hoverDurationMs)})</span></TableCell><TableCell>{r.interaction.clickCount}</TableCell></>}
                   </TableRow>
                 ))}
               </TableBody>

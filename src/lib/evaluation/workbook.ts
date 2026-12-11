@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { computeScenarioMetrics, dedupeEvents, median, sanitizeMeta, TIMER_DEFINITION_VERSION } from "./logic";
+import { computeInteractionMetrics, computeScenarioMetrics, dedupeEvents, INTERACTION_V2_MODE, median, sanitizeMeta, TIMER_DEFINITION_VERSION } from "./logic";
 
 type Row = Record<string, any>;
 export interface EvaluationExportData {
@@ -139,6 +139,34 @@ export async function buildEvaluationWorkbook(data: EvaluationExportData, sr = f
   }
   formatSheet(summary, [10], 24);
   summary.autoFilter = { from: "A10", to: `X${Math.max(10, summary.rowCount)}` };
+
+  // Standard workbooks remain unchanged. Evaluation v2 adds a separate pseudonymous interaction sheet.
+  if (data.campaign.evaluation_mode === INTERACTION_V2_MODE) {
+    const interactions = workbook.addWorksheet(sr ? "Interakcije v2" : "Interactions v2");
+    interactions.addRow(sr
+      ? ["Učesnik", "Scenario", "Pokušaj", "Ishod", "Pravilo", "Hover/fokus", "Hover/fokus (s)", "Klikovi", "Prva interakcija", "Poslednja interakcija", "Nedostajuće provere"]
+      : ["Participant", "Scenario", "Attempt", "Outcome", "Rule", "Hover/focus", "Hover/focus (s)", "Clicks", "First interaction", "Last interaction", "Missing checks"]);
+    const ordered = [...data.attempts].sort((a, b) => String(a.started_at).localeCompare(String(b.started_at)));
+    for (const attempt of ordered) {
+      const participant = data.assignments.find((a) => a.id === attempt.assignment_id);
+      const scenario = data.scenarios.find((s) => s.id === attempt.scenario_id);
+      const metrics = computeInteractionMetrics(dedupeEvents(data.events.filter((e) => e.attempt_id === attempt.id) as any) as any);
+      interactions.addRow([
+        participant?.anonymous_export_id ?? null,
+        scenario?.code ?? null,
+        attempt.attempt_number,
+        attempt.outcome,
+        attempt.verification_rule ?? null,
+        metrics.hoverCount,
+        metrics.hoverDurationMs / 1000,
+        metrics.clickCount,
+        metrics.firstInteractionAt,
+        metrics.lastInteractionAt,
+        attempt.auto_score_details?.missing ?? null,
+      ]);
+    }
+    formatSheet(interactions, [1], 11);
+  }
   return workbook;
 }
 

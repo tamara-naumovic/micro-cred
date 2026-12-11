@@ -59,7 +59,9 @@ function Dash() {
       }
     >
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" data-tour="dash-metrics">
-        <MetricCard label={t("dashboard.metrics.active")} value={active} icon={<Award className="h-5 w-5" />} tone="success" />
+        <div data-eval-target="dashboard.metric.active" tabIndex={0}>
+          <MetricCard label={t("dashboard.metrics.active")} value={active} icon={<Award className="h-5 w-5" />} tone="success" />
+        </div>
         <MetricCard label={t("dashboard.metrics.pending")} value={pending} icon={<ClipboardList className="h-5 w-5" />} tone="warning" />
         <MetricCard label={t("dashboard.metrics.expiring")} value={expiringSoon} icon={<Bell className="h-5 w-5" />} tone="info" />
         <MetricCard label={t("dashboard.metrics.public")} value={shared} icon={<ShieldCheck className="h-5 w-5" />} tone="purple" />

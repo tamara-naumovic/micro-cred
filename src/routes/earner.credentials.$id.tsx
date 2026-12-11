@@ -258,7 +258,7 @@ function DetailLayout(p: DetailLayoutProps) {
           <Card>
             <CardContent className="space-y-4 p-6">
               <div className="flex items-start justify-between">
-                <div>
+                <div data-eval-target="credential.status" tabIndex={0}>
                   <div className="text-xs uppercase tracking-wider text-muted-foreground">{t("credentialDetail.fields.status")}</div>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
                     <StatusBadge status={p.status} />
@@ -274,7 +274,7 @@ function DetailLayout(p: DetailLayoutProps) {
                 </div>
               </div>
               <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-                <Field label={t("credentialDetail.fields.issuer")} value={p.issuerName} />
+                <Field label={t("credentialDetail.fields.issuer")} value={p.issuerName} dataEvalTarget="credential.issuer" />
                 {p.providerName && <Field label={t("credentialDetail.fields.courseProvider")} value={p.providerName} />}
                 <Field label={t("credentialDetail.fields.issued")} value={new Date(p.issuedAt).toLocaleDateString()} />
                 {p.expiresAt && <Field label={t("credentialDetail.fields.expires")} value={new Date(p.expiresAt).toLocaleDateString()} />}
@@ -351,7 +351,7 @@ function DetailLayout(p: DetailLayoutProps) {
                     certId: p.credentialId,
                   }}
                   trigger={
-                    <Button size="sm">
+                    <Button size="sm" data-eval-target="credential.share.dialog" data-eval-entity={p.credentialId}>
                       <Share2 className="mr-1 h-3 w-3" /> {t("credentialDetail.shareCard.share")}
                     </Button>
                   }
@@ -360,7 +360,7 @@ function DetailLayout(p: DetailLayoutProps) {
                   <Copy className="mr-1 h-3 w-3" /> {t("credentialDetail.shareCard.copy")}
                 </Button>
                 <Button size="sm" variant="ghost" asChild>
-                  <a href={p.verifyPath} target="_blank" rel="noreferrer">
+                  <a href={p.verifyPath} target="_blank" rel="noreferrer" data-eval-target="credential.share.open" data-eval-entity={p.credentialId}>
                     <ExternalLink className="mr-1 h-3 w-3" /> {t("credentialDetail.shareCard.open")}
                   </a>
                 </Button>
@@ -382,6 +382,8 @@ function DetailLayout(p: DetailLayoutProps) {
                 <label key={k} className="flex items-center justify-between text-sm">
                   <span>{t(`credentialDetail.visibility.${k}`)}</span>
                   <Switch
+                    data-eval-target={k === "isPublic" ? "credential.visibility.public" : k === "showGrade" ? "credential.visibility.grade" : undefined}
+                    data-eval-entity={p.credentialId}
                     checked={p.sharing[k]}
                     onCheckedChange={(v) => p.onToggle({ [k]: v } as Partial<SharingSettings>)}
                   />
@@ -398,9 +400,9 @@ function DetailLayout(p: DetailLayoutProps) {
   );
 }
 
-function Field({ label, value }: { label: string; value: string }) {
+function Field({ label, value, dataEvalTarget }: { label: string; value: string; dataEvalTarget?: string }) {
   return (
-    <div>
+    <div data-eval-target={dataEvalTarget} tabIndex={dataEvalTarget ? 0 : undefined}>
       <dt className="text-xs uppercase tracking-wider text-muted-foreground">{label}</dt>
       <dd className="mt-0.5 text-sm">{value}</dd>
     </div>
@@ -472,10 +474,10 @@ function AcceptanceBanner({
         {t("credentialDetail.acceptance.description")}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" onClick={onAccept} disabled={busy}>
+          <Button size="sm" onClick={onAccept} disabled={busy} data-eval-target="credential.accept" data-eval-entity={credentialId}>
           <Check className="mr-1 h-3.5 w-3.5" /> {t("credentialDetail.acceptance.acceptBtn")}
         </Button>
-        <Button size="sm" variant="outline" onClick={() => setOpen(true)} disabled={busy}>
+          <Button size="sm" variant="outline" onClick={() => setOpen(true)} disabled={busy} data-eval-target="credential.reject" data-eval-entity={credentialId}>
           <X className="mr-1 h-3.5 w-3.5" /> {t("credentialDetail.acceptance.rejectBtn")}
         </Button>
       </div>
@@ -496,7 +498,7 @@ function AcceptanceBanner({
           />
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>{t("actions.cancel", { ns: "common" })}</Button>
-            <Button variant="destructive" disabled={busy} onClick={onReject}>{t("credentialDetail.rejectDialog.confirm")}</Button>
+            <Button variant="destructive" disabled={busy} onClick={onReject} data-eval-target="credential.reject.confirm" data-eval-entity={credentialId}>{t("credentialDetail.rejectDialog.confirm")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -765,6 +765,7 @@ export type Database = {
           active_duration_ms: number
           assignment_id: string
           attempt_number: number
+          auto_score_details: Json | null
           ended_at: string | null
           error_count: number
           feedback_text: string | null
@@ -792,6 +793,7 @@ export type Database = {
           active_duration_ms?: number
           assignment_id: string
           attempt_number?: number
+          auto_score_details?: Json | null
           ended_at?: string | null
           error_count?: number
           feedback_text?: string | null
@@ -818,6 +820,7 @@ export type Database = {
           active_duration_ms?: number
           assignment_id?: string
           attempt_number?: number
+          auto_score_details?: Json | null
           ended_at?: string | null
           error_count?: number
           feedback_text?: string | null
@@ -870,6 +873,7 @@ export type Database = {
           created_by: string | null
           description: string | null
           ends_at: string | null
+          evaluation_mode: string
           id: string
           name: string
           role_scope: string
@@ -884,6 +888,7 @@ export type Database = {
           created_by?: string | null
           description?: string | null
           ends_at?: string | null
+          evaluation_mode?: string
           id?: string
           name: string
           role_scope?: string
@@ -897,6 +902,7 @@ export type Database = {
           created_by?: string | null
           description?: string | null
           ends_at?: string | null
+          evaluation_mode?: string
           id?: string
           name?: string
           role_scope?: string
@@ -1695,6 +1701,10 @@ export type Database = {
       can_read_qa_document: { Args: { _path: string }; Returns: boolean }
       can_view_profile: { Args: { _profile_id: string }; Returns: boolean }
       eval_finalize_attempt: { Args: { _attempt_id: string }; Returns: string }
+      eval_finalize_attempt_v2: {
+        Args: { _attempt_id: string }
+        Returns: string
+      }
       eval_owns_active_assignment: {
         Args: { _assignment_id: string }
         Returns: boolean
@@ -1722,6 +1732,42 @@ export type Database = {
       }
       eval_set_consent: {
         Args: { _action: string; _assignment_id: string }
+        Returns: undefined
+      }
+      eval_v2_record_business: {
+        Args: {
+          _code: string
+          _details?: Json
+          _entity_id?: string
+          _event: string
+          _user_id: string
+        }
+        Returns: undefined
+      }
+      eval_v2_record_interaction: {
+        Args: {
+          _attempt_id: string
+          _duration_ms: number
+          _entity_id?: string
+          _input_modality: string
+          _interaction: string
+          _route_key: string
+          _target_key: string
+        }
+        Returns: undefined
+      }
+      eval_v2_record_public_interaction: {
+        Args: {
+          _duration_ms: number
+          _input_modality: string
+          _interaction: string
+          _target_key: string
+          _token: string
+        }
+        Returns: undefined
+      }
+      eval_v2_record_public_verification: {
+        Args: { _token: string }
         Returns: undefined
       }
       get_credential_visibility: {

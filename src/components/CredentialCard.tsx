@@ -82,7 +82,7 @@ export function CredentialCard({
       <CardFooter className="gap-2">
         {detailHref && (
           <Button asChild variant="outline" size="sm">
-            <Link to={detailHref}>{t("credentialCard.details")}</Link>
+            <Link to={detailHref} data-eval-target="credential.details" data-eval-entity={c.id}>{t("credentialCard.details")}</Link>
           </Button>
         )}
         {shareable && (
@@ -99,7 +99,7 @@ export function CredentialCard({
               certId: c.id,
             }}
             trigger={
-              <Button variant="ghost" size="sm">
+              <Button variant="ghost" size="sm" data-eval-target="credential.share.dialog" data-eval-entity={c.id}>
                 <Share2 className="mr-1 h-3 w-3" /> {t("credentialCard.share")}
               </Button>
             }

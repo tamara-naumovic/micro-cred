@@ -167,7 +167,7 @@ function List() {
       <Tabs defaultValue={pendingCount > 0 ? "pending" : "all"}>
         <TabsList>
           {TAB_KEYS.map((tab) => (
-            <TabsTrigger key={tab} value={tab}>
+            <TabsTrigger key={tab} value={tab} data-eval-target={tab === "pending" ? "credentials.tab.pending" : undefined}>
               {t(`credentials.tabs.${tab}`)}
               {tab === "pending" && pendingCount > 0 && (
                 <Badge variant="outline" className="ml-2 bg-warning/20 text-warning-foreground border-warning/30">
@@ -245,7 +245,7 @@ function List() {
             <Button variant="outline" onClick={() => setRejectTarget(null)}>
               {t("actions.cancel", { ns: "common" })}
             </Button>
-            <Button variant="destructive" disabled={busy} onClick={onConfirmReject}>
+            <Button variant="destructive" disabled={busy} onClick={onConfirmReject} data-eval-target="credential.reject.confirm" data-eval-entity={rejectTarget?.id}>
               {t("credentials.rejectDialog.confirm")}
             </Button>
           </DialogFooter>
@@ -268,7 +268,7 @@ function PendingCard({
 }) {
   const { t } = useTranslation("earner");
   return (
-    <Card className="border-warning/40">
+    <Card className="border-warning/40" data-eval-target="credential.pending" data-eval-entity={credential.id}>
       <CardContent className="space-y-3 p-5">
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -302,10 +302,10 @@ function PendingCard({
           )}
         </dl>
         <div className="flex flex-wrap gap-2 pt-1">
-          <Button size="sm" onClick={onAccept} disabled={busy}>
+          <Button size="sm" onClick={onAccept} disabled={busy} data-eval-target="credential.accept" data-eval-entity={credential.id}>
             <Check className="mr-1 h-3.5 w-3.5" /> {t("credentials.pendingCard.accept")}
           </Button>
-          <Button size="sm" variant="outline" onClick={onReject} disabled={busy}>
+          <Button size="sm" variant="outline" onClick={onReject} disabled={busy} data-eval-target="credential.reject" data-eval-entity={credential.id}>
             <X className="mr-1 h-3.5 w-3.5" /> {t("credentials.pendingCard.reject")}
           </Button>
           <Button size="sm" variant="ghost" asChild>

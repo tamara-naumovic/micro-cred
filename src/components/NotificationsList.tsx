@@ -90,6 +90,7 @@ export function NotificationsList({ role }: { role: Role }) {
             <button
               key={n.id}
               type="button"
+              data-eval-target="notification.item"
               onClick={() => handleClick(n.id, n.read, n.link)}
               className="block w-full text-left"
             >

@@ -62,7 +62,7 @@ function Profile() {
             summary={t("profile.shareSummary", { name: activeUser.name })}
             qrId="qr-profile"
             trigger={
-              <Button>
+              <Button data-eval-target="profile.share">
                 <Share2 className="mr-1 h-4 w-4" /> {t("profile.shareBtn")}
               </Button>
             }
@@ -89,7 +89,7 @@ function Profile() {
             </div>
             {profileUrl && (
               <Button variant="outline" size="sm" asChild>
-                <Link to={profileUrl}>
+                <Link to={profileUrl} data-eval-target="profile.preview">
                   <ExternalLink className="mr-1 h-3 w-3" /> {t("profile.preview")}
                 </Link>
               </Button>

@@ -4,8 +4,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { useStore } from "@/lib/store";
 import { loadEarnerScenarios } from "./scenarios";
 import {
-  CLIENT_EVENT_TYPES, HEARTBEAT_MS, INSTRUCTOR_DEDUPE_MS, TIMER_DEFINITION_VERSION, accumulateActive, recoverActive, nextAttemptNumber, outcomeOnComplete,
-  outcomeOnSkip, pageEventFor, sanitizeMeta, type Outcome,
+  CLIENT_EVENT_TYPES, HEARTBEAT_MS, INSTRUCTOR_DEDUPE_MS, TIMER_DEFINITION_VERSION, INTERACTION_HOVER_MAX_MS,
+  INTERACTION_HOVER_MIN_MS, INTERACTION_V2_MODE, accumulateActive, recoverActive, nextAttemptNumber, outcomeOnComplete,
+  outcomeOnSkip, pageEventFor, routeKeyFor, sanitizeMeta, type Outcome,
 } from "./logic";
 
 export type EvalScenario = {
@@ -29,6 +30,7 @@ type Ctx = {
   activeScenario: EvalScenario | null;
   questionnaireUrl: string | null;
   participantId: string;
+  isInteractionV2: boolean;
   panelOpen: boolean;
   setPanelOpen: (v: boolean) => void;
   showInvite: boolean;
@@ -71,6 +73,7 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
   const [attempts, setAttempts] = useState<EvalAttempt[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [questionnaireUrl, setQuestionnaireUrl] = useState<string | null>(null);
+  const [evaluationMode, setEvaluationMode] = useState<string>("standard");
   const [panelOpen, setPanelOpen] = useState(false);
   const [postponed, setPostponed] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -78,12 +81,13 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
   const lastInstructor = useRef<Record<string, number>>({});
 
   const load = useCallback(async () => {
-    if (!isEarner || !userId) { setAssignment(null); return; }
+    if (!isEarner || !userId) { setAssignment(null); setEvaluationMode("standard"); return; }
     const { data: a } = await db.from("evaluation_assignments")
-      .select("id, campaign_id, enabled, consent_status, anonymous_export_id, evaluation_campaigns(status, use_questionnaire_url, version)")
+      .select("id, campaign_id, enabled, consent_status, anonymous_export_id, evaluation_campaigns(status, use_questionnaire_url, version, evaluation_mode)")
       .eq("user_id", userId).eq("enabled", true).order("invited_at", { ascending: false }).limit(1).maybeSingle();
-    if (!a || a.evaluation_campaigns?.status !== "active") { setAssignment(null); return; }
+    if (!a || a.evaluation_campaigns?.status !== "active") { setAssignment(null); setEvaluationMode("standard"); return; }
     setAssignment({ id: a.id, campaign_id: a.campaign_id, enabled: a.enabled, consent_status: a.consent_status, anonymous_export_id: a.anonymous_export_id });
+    setEvaluationMode(a.evaluation_campaigns?.evaluation_mode ?? "standard");
     setQuestionnaireUrl(a.evaluation_campaigns?.use_questionnaire_url ?? null);
     try { setPostponed(sessionStorage.getItem(POSTPONE_KEY(a.id)) === "1"); } catch { /* ignore */ }
     if (a.consent_status !== "accepted") return;
@@ -122,6 +126,8 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
   }, [load]);
 
   const accepted = assignment?.consent_status === "accepted";
+  const isInteractionV2 = evaluationMode === INTERACTION_V2_MODE;
+  const pathname = useRouterState({ select: (r) => r.location.pathname });
   const activeAttempt = useMemo(
     () => attempts.find((x) => x.status === "in_progress" || x.status === "paused") ?? null, [attempts]);
   const activeScenario = useMemo(
@@ -137,6 +143,27 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
     return !error;
   }, [assignment, accepted, sessionId, activeAttempt]);
 
+  const recordInteraction = useCallback(async (
+    targetKey: string,
+    interaction: "click" | "hover" | "focus" | "touch",
+    durationMs: number,
+    inputModality: "mouse" | "keyboard" | "touch",
+    entityId?: string | null,
+    routeOverride?: string,
+  ) => {
+    if (!isInteractionV2 || !activeAttempt || activeAttempt.status !== "in_progress") return false;
+    const { error } = await db.rpc("eval_v2_record_interaction", {
+      _attempt_id: activeAttempt.id,
+      _target_key: targetKey,
+      _interaction: interaction,
+      _duration_ms: Math.round(durationMs),
+      _route_key: routeOverride ?? routeKeyFor(pathname),
+      _input_modality: inputModality,
+      _entity_id: entityId || null,
+    });
+    return !error;
+  }, [activeAttempt, isInteractionV2, pathname]);
+
   const ensureSession = useCallback(async (): Promise<string | null> => {
     if (sessionId) return sessionId;
     if (!assignment) return null;
@@ -147,10 +174,10 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
   }, [sessionId, assignment]);
 
   const refreshAfterFinalize = useCallback(async (id: string) => {
-    try { await db.rpc("eval_finalize_attempt", { _attempt_id: id }); } catch { /* keep client state */ }
+    try { await db.rpc(isInteractionV2 ? "eval_finalize_attempt_v2" : "eval_finalize_attempt", { _attempt_id: id }); } catch { /* keep client state */ }
     const { data } = await db.from("evaluation_attempts").select("*").eq("id", id).single();
     if (data) setAttempts((xs) => xs.map((x) => (x.id === id ? data : x)));
-  }, []);
+  }, [isInteractionV2]);
 
   const patchAttempt = useCallback(async (id: string, patch: Partial<EvalAttempt>) => {
     const { data } = await db.from("evaluation_attempts").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id).select("*").single();
@@ -286,7 +313,6 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
   }, [activeAttempt, patchAttempt, logEvent, consent]);
 
   // Semantic page events while a scenario is active.
-  const pathname = useRouterState({ select: (r) => r.location.pathname });
   useEffect(() => {
     if (!activeAttempt || activeAttempt.status !== "in_progress") return;
     const ev = pageEventFor(pathname);
@@ -313,28 +339,95 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
     };
   }, [activeAttempt, pause]);
 
+  // Evaluation v2 only: semantic targets, no pointer coordinates, DOM text or field values.
   useEffect(() => {
-    eventHook = (type) => { if (activeAttempt) void logEvent(type); };
+    if (!isInteractionV2 || !activeAttempt || activeAttempt.status !== "in_progress") return;
+    let modality: "mouse" | "keyboard" | "touch" = "mouse";
+    let hover: { el: Element; started: number; route: string } | null = null;
+    let focused: { el: Element; started: number; route: string } | null = null;
+    const target = (event: Event) => event.target instanceof Element
+      ? event.target.closest<HTMLElement>("[data-eval-target]") : null;
+    const entity = (el: HTMLElement) => el.dataset.evalEntity || null;
+    const enter = (el: HTMLElement, current: typeof hover) => {
+      if (current?.el === el) return current;
+      return { el, started: performance.now(), route: routeKeyFor(pathname) };
+    };
+    const onPointerOver = (event: PointerEvent) => {
+      modality = event.pointerType === "touch" ? "touch" : "mouse";
+      if (event.pointerType !== "mouse") return;
+      const el = target(event);
+      if (!el || (event.relatedTarget instanceof Node && el.contains(event.relatedTarget))) return;
+      hover = enter(el, hover);
+    };
+    const onPointerOut = (event: PointerEvent) => {
+      const el = target(event);
+      if (!el || !hover || hover.el !== el || (event.relatedTarget instanceof Node && el.contains(event.relatedTarget))) return;
+      const duration = Math.min(INTERACTION_HOVER_MAX_MS, performance.now() - hover.started);
+      if (duration >= INTERACTION_HOVER_MIN_MS) void recordInteraction(el.dataset.evalTarget!, "hover", duration, "mouse", entity(el), hover.route);
+      hover = null;
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      const el = target(event);
+      if (!el || modality !== "keyboard") return;
+      focused = enter(el, focused);
+    };
+    const onFocusOut = (event: FocusEvent) => {
+      const el = target(event);
+      if (!el || !focused || focused.el !== el) return;
+      const duration = Math.min(INTERACTION_HOVER_MAX_MS, performance.now() - focused.started);
+      if (duration >= INTERACTION_HOVER_MIN_MS) void recordInteraction(el.dataset.evalTarget!, "focus", duration, "keyboard", entity(el), focused.route);
+      focused = null;
+    };
+    const onClick = (event: MouseEvent) => {
+      const el = target(event);
+      if (!el) return;
+      void recordInteraction(el.dataset.evalTarget!, "click", 0, modality, entity(el));
+    };
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Tab" || event.key === "Enter" || event.key === " ") modality = "keyboard"; };
+    document.addEventListener("pointerover", onPointerOver, true);
+    document.addEventListener("pointerout", onPointerOut, true);
+    document.addEventListener("focusin", onFocusIn, true);
+    document.addEventListener("focusout", onFocusOut, true);
+    document.addEventListener("click", onClick, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerover", onPointerOver, true);
+      document.removeEventListener("pointerout", onPointerOut, true);
+      document.removeEventListener("focusin", onFocusIn, true);
+      document.removeEventListener("focusout", onFocusOut, true);
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [activeAttempt, isInteractionV2, pathname, recordInteraction]);
+
+  useEffect(() => {
+    eventHook = (type) => {
+      if (!activeAttempt) return;
+      void logEvent(type);
+      if (isInteractionV2 && type === "share_link_copied") void recordInteraction("share.copy", "click", 0, "mouse");
+    };
     return () => { eventHook = null; };
-  }, [activeAttempt, logEvent]);
+  }, [activeAttempt, isInteractionV2, logEvent, recordInteraction]);
 
   // Save evaluation state before sign-out; E11 success = signed out of a protected area.
   useEffect(() => {
     beforeSignOutHook = async () => {
       if (!activeAttempt) return;
       if (activeScenario?.code === "E11") {
-        // Server records the logout (and verifies E11) before the session is destroyed.
+        // Server records the logout before the session is destroyed; v2 is scored independently.
+        if (isInteractionV2) await recordInteraction("account.signout", "click", 0, "mouse");
         await db.rpc("eval_record_logout");
+        if (isInteractionV2) await db.rpc("eval_finalize_attempt_v2", { _attempt_id: activeAttempt.id });
         await patchAttempt(activeAttempt.id, { ...freeze(activeAttempt), status: "completed", ended_at: new Date().toISOString() });
       } else if (activeAttempt.status === "in_progress") {
         await patchAttempt(activeAttempt.id, { ...freeze(activeAttempt), status: "paused" });
       }
     };
     return () => { beforeSignOutHook = null; };
-  }, [activeAttempt, activeScenario, logEvent, patchAttempt]);
+  }, [activeAttempt, activeScenario, isInteractionV2, logEvent, patchAttempt, recordInteraction]);
 
   const value: Ctx | null = assignment ? {
-    assignment, scenarios, attempts, activeAttempt, activeScenario, questionnaireUrl, participantId: assignment.anonymous_export_id, panelOpen, setPanelOpen,
+    assignment, scenarios, attempts, activeAttempt, activeScenario, questionnaireUrl, participantId: assignment.anonymous_export_id, isInteractionV2, panelOpen, setPanelOpen,
     showInvite: assignment.consent_status === "invited" && !postponed, helpOpen,
     accept, postpone, decline, finishParticipation, start, pause, resume, skip, complete, openHelp, closeHelp, instructorHelp,
   } : null;

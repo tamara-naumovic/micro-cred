@@ -9,6 +9,10 @@ export const TIMER_DEFINITION_VERSION = "t2";
 export const HEARTBEAT_MS = 30_000;
 /** Repeated clicks of the same instructor button within this window count once. */
 export const INSTRUCTOR_DEDUPE_MS = 3_000;
+export const INTERACTION_V2_MODE = "interaction_v2" as const;
+export const INTERACTION_V2_SCENARIO_VERSION = "interaction-v2" as const;
+export const INTERACTION_HOVER_MIN_MS = 800;
+export const INTERACTION_HOVER_MAX_MS = 30_000;
 
 export const DEFAULT_SCENARIO_VERSION = "v1";
 
@@ -58,7 +62,10 @@ export function scenarioStatus(attempts: { scenario_id: string; attempt_number: 
   return (list[0]?.status as AttemptStatus) ?? "not_started";
 }
 
-export const ALLOWED_META_KEYS = ["page_type", "scenario_code", "result", "error_category", "entity_type", "elapsed_ms", "help_kind"] as const;
+export const ALLOWED_META_KEYS = [
+  "page_type", "scenario_code", "result", "error_category", "entity_type", "elapsed_ms", "help_kind",
+  "target_key", "interaction", "duration_ms", "route_key", "input_modality",
+] as const;
 
 /** Drop any metadata key not on the whitelist and any non-primitive value. */
 export function sanitizeMeta(meta: Record<string, unknown> | undefined): Record<string, string | number | boolean> {
@@ -122,15 +129,48 @@ export function recoverActive(activeMs: number, lastResumedAt: string | null, la
 }
 
 /** Drop same-type events on the same attempt that repeat within windowMs (double clicks). */
-export function dedupeEvents<T extends { attempt_id: string | null; event_type: string; occurred_at: string }>(events: T[], windowMs = INSTRUCTOR_DEDUPE_MS): T[] {
+export function dedupeEvents<T extends { attempt_id: string | null; event_type: string; occurred_at: string; metadata?: Record<string, unknown> | null }>(events: T[], windowMs = INSTRUCTOR_DEDUPE_MS): T[] {
   const last = new Map<string, number>();
   return [...events].sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)).filter((e) => {
-    const key = `${e.attempt_id}|${e.event_type}`;
+    const target = typeof e.metadata?.target_key === "string" ? e.metadata.target_key : "";
+    const key = `${e.attempt_id}|${e.event_type}|${target}`;
     const t = new Date(e.occurred_at).getTime();
     const prev = last.get(key);
     last.set(key, t);
     return prev === undefined || t - prev > windowMs;
   });
+}
+
+/** Route categories sent to the interaction RPC; never sends a URL or record title. */
+export function routeKeyFor(pathname: string): string {
+  if (pathname === "/earner") return "dashboard";
+  if (pathname === "/earner/apply") return "apply";
+  if (pathname.startsWith("/earner/microcredential-templates/")) return "template_detail";
+  if (pathname.startsWith("/earner/applications")) return "applications";
+  if (pathname.startsWith("/earner/credentials/")) return "credential_detail";
+  if (pathname === "/earner/credentials") return "credentials";
+  if (pathname.startsWith("/earner/profile")) return "profile";
+  if (pathname.startsWith("/earner/notifications")) return "notifications";
+  if (pathname.startsWith("/earner/settings")) return "settings";
+  return "dashboard";
+}
+
+export function computeInteractionMetrics(events: { event_type: string; source: string; occurred_at?: string; metadata?: Record<string, unknown> | null }[]) {
+  const relevant = events.filter((e) => e.source === "interaction_v2" || e.source === "public_interaction_v2");
+  const hovers = relevant.filter((e) => e.event_type === "target_hover" || e.event_type === "target_focus");
+  const clicks = relevant.filter((e) => e.event_type === "target_click");
+  const duration = (e: typeof relevant[number]) => {
+    const value = Number(e.metadata?.duration_ms ?? 0);
+    return Number.isFinite(value) ? Math.min(INTERACTION_HOVER_MAX_MS, Math.max(0, value)) : 0;
+  };
+  const times = relevant.map((e) => e.occurred_at ? new Date(e.occurred_at).getTime() : null).filter((v): v is number => v != null && Number.isFinite(v));
+  return {
+    hoverCount: hovers.length,
+    hoverDurationMs: hovers.reduce((sum, e) => sum + duration(e), 0),
+    clickCount: clicks.length,
+    firstInteractionAt: times.length ? new Date(Math.min(...times)).toISOString() : null,
+    lastInteractionAt: times.length ? new Date(Math.max(...times)).toISOString() : null,
+  };
 }
 
 type MetricAttempt = { assignment_id: string; status: string; outcome: string; active_duration_ms: number | string | null;

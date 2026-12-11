@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { GraduationCap, FileWarning } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/StatusBadge";
-import { fetchPublicProfile } from "@/lib/credentials";
+import { fetchPublicProfile, recordPublicEvaluationInteraction } from "@/lib/credentials";
 import { DashboardHomeLink } from "@/components/DashboardHomeLink";
 
 export const Route = createFileRoute("/profile/$token")({
@@ -32,6 +33,13 @@ interface PublicCredItem {
 
 function SharedProfile() {
   const { token } = Route.useParams();
+  const hoverStarted = useRef<number | null>(null);
+  const finishHover = (interaction: "hover" | "focus", inputModality: "mouse" | "keyboard") => {
+    if (hoverStarted.current == null) return;
+    const durationMs = Math.min(30_000, performance.now() - hoverStarted.current);
+    hoverStarted.current = null;
+    if (durationMs >= 800) void recordPublicEvaluationInteraction({ token, targetKey: "profile.public.count", interaction, durationMs, inputModality });
+  };
   const { data, isLoading } = useQuery({
     queryKey: ["public-profile", token],
     queryFn: () => fetchPublicProfile(token),
@@ -75,7 +83,18 @@ function SharedProfile() {
             <h1 className="font-display text-2xl font-semibold leading-tight">{data.display_name}</h1>
             {data.country && <div className="mt-1 text-sm text-muted-foreground">{data.country}</div>}
             {data.about && <p className="mt-3 max-w-2xl text-sm text-muted-foreground">{data.about}</p>}
-            <p className="mt-3 text-xs text-muted-foreground">
+            <p
+              className="mt-3 text-xs text-muted-foreground"
+              data-eval-target="profile.public.count"
+              tabIndex={0}
+              onPointerEnter={(e) => { if (e.pointerType === "mouse") hoverStarted.current = performance.now(); }}
+              onPointerLeave={() => finishHover("hover", "mouse")}
+              onFocus={() => { hoverStarted.current = performance.now(); }}
+              onBlur={() => finishHover("focus", "keyboard")}
+              onPointerUp={(e) => {
+                if (e.pointerType === "touch") void recordPublicEvaluationInteraction({ token, targetKey: "profile.public.count", interaction: "click", durationMs: 0, inputModality: "touch" });
+              }}
+            >
               Showing {credentials.length} public credential(s).
             </p>
           </div>

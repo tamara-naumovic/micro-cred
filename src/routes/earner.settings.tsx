@@ -94,12 +94,12 @@ function LanguageCard() {
       <CardContent className="space-y-3">
         <Label htmlFor="language">{t("language.label", { ns: "common" })}</Label>
         <Select value={lang} onValueChange={(v) => onChange(v as AppLanguage)} disabled={saving}>
-          <SelectTrigger id="language" className="w-64">
+          <SelectTrigger id="language" className="w-64" data-eval-target="settings.language">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="en">{t("language.en", { ns: "common" })}</SelectItem>
-            <SelectItem value="sr">{t("language.sr", { ns: "common" })}</SelectItem>
+            <SelectItem value="en" data-eval-target="settings.language.option">{t("language.en", { ns: "common" })}</SelectItem>
+            <SelectItem value="sr" data-eval-target="settings.language.option">{t("language.sr", { ns: "common" })}</SelectItem>
           </SelectContent>
         </Select>
       </CardContent>

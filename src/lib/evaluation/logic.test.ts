@@ -49,12 +49,12 @@ describe("evaluation rules", () => {
     expect(nextAttemptNumber(attempts, "s2")).toBe(1);
     expect(scenarioStatus([...attempts, { scenario_id: "s1", attempt_number: 2, status: "in_progress" }], "s1")).toBe("in_progress");
   });
-  it("event metadata drops non-whitelisted keys like email", () => {
-    expect(sanitizeMeta({ email: "a@b.c", scenario_code: "E3", token: "x" })).toEqual({ scenario_code: "E3" });
+  it("event metadata drops non-whitelisted keys like email and entity UUIDs", () => {
+    expect(sanitizeMeta({ email: "a@b.c", scenario_code: "E3", token: "x", entity_id: "private-uuid", target_key: "apply.submit", interaction: "click", duration_ms: 0, route_key: "apply", input_modality: "mouse" })).toEqual({ scenario_code: "E3", target_key: "apply.submit", interaction: "click", duration_ms: 0, route_key: "apply", input_modality: "mouse" });
   });
 });
 
-import { computeScenarioMetrics, dedupeEvents, recoverActive } from "./logic";
+import { computeInteractionMetrics, computeScenarioMetrics, dedupeEvents, recoverActive, routeKeyFor } from "./logic";
 
 describe("evaluation v2 rules", () => {
   it("after a reload, credits the running interval only up to the last heartbeat", () => {
@@ -84,5 +84,26 @@ describe("evaluation v2 rules", () => {
     expect(m.helpRate).toBe(0.5);
     expect(m.instructorRate).toBe(0.5);
     expect(m.instructorRequestedAttempts).toBe(0);
+  });
+
+  it("keeps rapid clicks on different semantic targets separate", () => {
+    const event = (target_key: string) => ({ attempt_id: "a", event_type: "target_click", occurred_at: "2026-01-01T10:00:00Z", metadata: { target_key } });
+    expect(dedupeEvents([event("nav.credentials"), event("nav.applications")])).toHaveLength(2);
+  });
+
+  it("aggregates only v2 interaction sources and caps hover duration", () => {
+    const metrics = computeInteractionMetrics([
+      { event_type: "target_hover", source: "interaction_v2", occurred_at: "2026-01-01T10:00:00Z", metadata: { duration_ms: 90_000 } },
+      { event_type: "target_click", source: "interaction_v2", occurred_at: "2026-01-01T10:00:02Z", metadata: { duration_ms: 0 } },
+      { event_type: "target_click", source: "client", occurred_at: "2026-01-01T10:00:01Z" },
+    ]);
+    expect(metrics).toMatchObject({ hoverCount: 1, hoverDurationMs: 30_000, clickCount: 1 });
+    expect(metrics.firstInteractionAt).toBe("2026-01-01T10:00:00.000Z");
+  });
+
+  it("maps task pages to bounded route categories", () => {
+    expect(routeKeyFor("/earner/credentials/private-uuid")).toBe("credential_detail");
+    expect(routeKeyFor("/earner/apply")).toBe("apply");
+    expect(routeKeyFor("/earner/settings")).toBe("settings");
   });
 });

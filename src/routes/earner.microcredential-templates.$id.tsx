@@ -92,6 +92,7 @@ function Detail() {
         <Card>
           <CardHeader><CardTitle className="text-base">{t("templateDetail.specification")}</CardTitle></CardHeader>
           <CardContent className="grid gap-4 text-sm">
+            <Field label={t("credentialDetail.fields.issuer", { ns: "earner" })} dataEvalTarget="template.issuer">{tpl.issuerName}</Field>
             <Field label={t("templateDetail.fields.outcomes")}>
               <ul className="list-disc space-y-1 pl-5">{tpl.outcomes.map((o) => <li key={o}>{o}</li>)}</ul>
             </Field>
@@ -113,7 +114,7 @@ function Detail() {
                 )}
               </div>
             </Field>
-            <Field label={t("templateDetail.fields.prerequisites")}>
+            <Field label={t("templateDetail.fields.prerequisites")} dataEvalTarget="template.prerequisites">
               {tpl.prerequisitesNone ? t("templateDetail.noPrerequisites") : (tpl.prerequisites || "—")}
             </Field>
             <Field label={t("templateDetail.fields.supervision")}>
@@ -135,9 +136,9 @@ function Detail() {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children, dataEvalTarget }: { label: string; children: React.ReactNode; dataEvalTarget?: string }) {
   return (
-    <div>
+    <div data-eval-target={dataEvalTarget} tabIndex={dataEvalTarget ? 0 : undefined}>
       <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
       <div className="mt-1">{children}</div>
     </div>

@@ -59,6 +59,12 @@ import { EvaluationDrawer, EvaluationHeaderButton, EvaluationInviteDialog, Evalu
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import type { MockUser, Role } from "@/lib/types";
 
+const EARNER_EVAL_TARGETS: Record<string, string> = {
+  "/earner/credentials": "nav.credentials",
+  "/earner/applications": "nav.applications",
+  "/earner/profile": "nav.profile",
+};
+
 interface NavItem {
   to: string;
   label: string;
@@ -413,7 +419,7 @@ export function AppSidebarLayout() {
                       return (
                         <SidebarMenuItem key={item.to} data-tour={item.dataTour}>
                           <SidebarMenuButton asChild isActive={active}>
-                            <Link to={item.to} className="flex items-center gap-2">
+                            <Link to={item.to} className="flex items-center gap-2" data-eval-target={activeUser.role === "earner" ? EARNER_EVAL_TARGETS[item.to] : undefined}>
                               <Icon className="h-4 w-4" />
                               <span>{item.label}</span>
                             </Link>
@@ -462,7 +468,7 @@ export function AppSidebarLayout() {
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" className="gap-2">
+                  <Button variant="outline" size="sm" className="gap-2" data-eval-target="account.menu">
                     <RoleIcon className="h-4 w-4" />
                     <span className="hidden sm:inline">{activeUser.name}</span>
                   </Button>
@@ -501,6 +507,7 @@ export function AppSidebarLayout() {
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
+                    data-eval-target="account.signout"
                     onClick={async () => {
                       await signOut();
                     }}

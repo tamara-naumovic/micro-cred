@@ -29,6 +29,34 @@
       "when": 1796643728289,
       "tag": "0003_tighten_storage_read_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796998315436,
+      "tag": "0004_add_interaction_evaluation_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796998410126,
+      "tag": "0005_add_interaction_v2_scoring_and_scenarios",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796998465782,
+      "tag": "0006_record_interaction_v2_logout",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796998602583,
+      "tag": "0007_tighten_interaction_v2_entity_rules",
+      "breakpoints": true
     }
   ]
 }

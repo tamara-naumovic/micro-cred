@@ -60,6 +60,27 @@ describe("evaluation XLSX export", () => {
     expect(loaded.worksheets[1].getCell("N12").type).toBe(ExcelJS.ValueType.String);
     expect(loaded.worksheets[1].getCell("N12").value).toBe('=HYPERLINK("evil")');
   });
+  it("adds a pseudonymous interaction sheet only for Evaluation v2", async () => {
+    const v2: EvaluationExportData = {
+      ...fixture,
+      campaign: { ...fixture.campaign, evaluation_mode: "interaction_v2" },
+      events: [{
+        assignment_id: "private-assignment", attempt_id: "a2", event_type: "target_hover", source: "interaction_v2",
+        occurred_at: "2026-11-04T09:01:00Z", metadata: { target_key: "credential.issuer", duration_ms: 1200, entity_id: "private-uuid" },
+      }],
+      attempts: fixture.attempts.map((a) => a.id === "a2" ? { ...a, auto_score_details: { missing: "status_engaged" } } : a),
+    };
+    const wb = await buildEvaluationWorkbook(v2);
+    expect(wb.worksheets.map((s) => s.name)).toContain("Interactions v2");
+    const sheet = wb.getWorksheet("Interactions v2")!;
+    const attemptRow = sheet.getRows(2, sheet.rowCount - 1)?.find((row) => row.getCell(3).value === 2);
+    expect(attemptRow?.getCell(1).value).toBe("P-TEST");
+    expect(attemptRow?.getCell(7).value).toBe(1.2);
+    expect(JSON.stringify(sheet.getSheetValues())).not.toContain("private-uuid");
+    const standard = await buildEvaluationWorkbook(fixture);
+    expect(standard.worksheets.map((s) => s.name)).not.toContain("Interactions v2");
+  });
+
   it("reads beyond one database page without dropping any rows", async () => {
     const values = Array.from({ length: 1201 }, (_, id) => ({ id }));
     const result = await readExportPages(async (from, to) => ({ data: values.slice(from, to + 1), error: null }));

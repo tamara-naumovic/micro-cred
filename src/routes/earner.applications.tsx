@@ -46,6 +46,8 @@ function Apps() {
             {mine.map((a) => (
               <button
                 key={a.id}
+                data-eval-target="applications.item"
+                data-eval-entity={a.id}
                 onClick={() => setOpen(a.id)}
                 className={`flex w-full items-center justify-between rounded-md border p-3 text-left text-sm transition ${openId === a.id ? "border-primary bg-primary/5" : "border-border hover:bg-muted"}`}
               >
@@ -55,7 +57,7 @@ function Apps() {
                     {a.issuerName} · {new Date(a.createdAt).toLocaleDateString()}
                   </div>
                 </div>
-                <StatusBadge status={a.status} />
+                <span data-eval-target="application.status" tabIndex={0}><StatusBadge status={a.status} /></span>
               </button>
             ))}
             {mine.length === 0 && <p className="text-sm text-muted-foreground">{t("applications.empty")}</p>}
@@ -68,7 +70,7 @@ function Apps() {
           </CardHeader>
           <CardContent>
             {open ? (
-              <LifecycleTimeline events={open.timeline} />
+              <div data-eval-target="application.timeline" tabIndex={0}><LifecycleTimeline events={open.timeline} /></div>
             ) : (
               <p className="text-sm text-muted-foreground">{t("applications.lifecycleEmpty")}</p>
             )}

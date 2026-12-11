@@ -55,7 +55,7 @@ export function EvaluationInviteDialog() {
           <DialogDescription>{t("invite.intro")}</DialogDescription>
         </DialogHeader>
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-          <li>{t("invite.data")}</li>
+          <li>{ev.isInteractionV2 ? t("invite.interactionsV2") : t("invite.data")}</li>
           <li>{t("invite.notCollected")}</li>
           <li>{t("invite.voluntary")}</li>
           <li>{t("invite.skip")}</li>
@@ -171,7 +171,7 @@ export function EvaluationTaskPanel() {
   const steps = i18n.language?.startsWith("sr") ? s.steps_sr : s.steps_en;
   const elapsed = accumulateActive(a.active_duration_ms, a.last_resumed_at, a.status, Date.now());
   const paused = a.status === "paused";
-  const serverVerified = s.success_rule_key.startsWith("server");
+  const serverVerified = ev.isInteractionV2 || s.success_rule_key.startsWith("server");
   const recordInstructorHelp = async (kind: "requested" | "received") => {
     if (instructorPending) return;
     setInstructorPending(true);

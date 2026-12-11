@@ -155,6 +155,8 @@ function Apply() {
               return (
                 <Card
                   key={tp.id}
+                  data-eval-target="apply.template.select"
+                  data-eval-entity={tp.id}
                   className={`${blocked ? "cursor-not-allowed opacity-60" : "cursor-pointer"} ${templateId === tp.id ? "border-primary ring-2 ring-primary/20" : ""}`}
                   onClick={() => {
                     if (blocked) return;
@@ -186,13 +188,15 @@ function Apply() {
                     <div className="text-xs text-muted-foreground">{t("apply.card.issuedBy", { name: tp.issuerName })}</div>
                     <div className="flex justify-end gap-2 pt-2">
                       <Button size="sm" variant="outline" asChild onClick={(e) => e.stopPropagation()}>
-                        <Link to="/earner/microcredential-templates/$id" params={{ id: tp.id }}>
+                        <Link to="/earner/microcredential-templates/$id" params={{ id: tp.id }} data-eval-target="apply.template.details" data-eval-entity={tp.id}>
                           {t("apply.card.seeMore")}
                         </Link>
                       </Button>
                       <Button
                         size="sm"
                         disabled={!!blocked}
+                        data-eval-target="apply.template.continue"
+                        data-eval-entity={tp.id}
                         onClick={(e) => {
                           e.stopPropagation();
                           if (blocked) return;
@@ -262,7 +266,7 @@ function Apply() {
           <Button variant="outline" onClick={() => setStep(1)}>
             {t("apply.actions.back")}
           </Button>
-          <Button onClick={submit}>{t("apply.actions.apply")}</Button>
+          <Button onClick={submit} data-eval-target="apply.submit" data-eval-entity={tpl?.id}>{t("apply.actions.apply")}</Button>
         </div>
       )}
     </PageShell>

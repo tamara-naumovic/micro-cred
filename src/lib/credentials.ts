@@ -144,6 +144,24 @@ export async function fetchPublicProfile(shareToken: string) {
 }
 
 /** Evaluation E8/E9: tells the server a share link was opened. Sends nothing about the visitor; never blocks the page. */
+export async function recordPublicEvaluationInteraction(args: {
+  token: string;
+  targetKey: "profile.public.count";
+  interaction: "hover" | "focus" | "click" | "touch";
+  durationMs: number;
+  inputModality: "mouse" | "keyboard" | "touch";
+}) {
+  try {
+    await (supabase.rpc as any)("eval_v2_record_public_interaction", {
+      _token: args.token,
+      _target_key: args.targetKey,
+      _interaction: args.interaction,
+      _duration_ms: Math.round(args.durationMs),
+      _input_modality: args.inputModality,
+    });
+  } catch { /* public content and visitor privacy are never affected */ }
+}
+
 async function recordShareVisit(kind: "credential" | "profile", token: string) {
   if (typeof window === "undefined") return;
   try { await (supabase.rpc as any)("eval_record_share_visit", { _kind: kind, _token: token }); } catch { /* ignore */ }
