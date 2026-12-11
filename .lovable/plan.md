@@ -11,7 +11,7 @@ U Evaluation v2 svaki zadatak se ocenjuje automatski prema tri vrste dokaza:
 2. **Klik:** da li je aktivirao određenu kontrolu, npr. „Detalji“, „Nastavi“ ili „Podeli“.
 3. **Serverski dokaz:** za radnje koje menjaju podatke, da li je promena zaista nastala u bazi tokom tog pokušaja.
 
-Hover dokazuje da je element bio pod pokazivačem, a ne da je korisnik pročitao ili razumeo sadržaj. Zato se rezultat tumači kao **automatski potvrđeno izvršenje zadatka**, ne kao provera znanja. Dugme „Završi scenario“ više ne bi pitalo korisnika da sam prijavi uspeh; ono samo završava pokušaj i pokreće serversko bodovanje.
+Hover dokazuje da je element bio pod pokazivačem, a ne da je korisnik pročitao ili razumeo sadržaj. Zato se rezultat u Evaluation v2 tumači kao **automatski potvrđeno izvršenje zadatka**, ne kao provera znanja. Samo u ovom režimu dugme „Završi scenario“ neće pitati korisnika da sam prijavi uspeh; ono samo završava pokušaj i pokreće serversko bodovanje. U postojećem režimu ostaje sadašnje samoprijavljivanje i sadašnja pravila.
 
 ## Kako bi praćenje izgledalo
 
