@@ -9,5 +9,6 @@
 - [ ] Optional knowledge-check questions (E2, E4, E5, E9) and "prerequisite missing" badge before start — deferred per plan.
 - [x] Add read-only evaluation participant ID history with copy in earner settings, including finished campaigns; three retrieval tests passed and build OK.
 - [ ] Verify participant ID display and copying on an earner account — blocked: available session is a platform administrator and redirects to admin overview.
-- [ ] Add an opt-in Evaluation v2 campaign mode with semantic hover/click/focus tracking and automatic server scoring, preserving the existing standard evaluation unchanged.
-- [ ] Add v2 scenario instructions, interaction metrics to admin/XLSX, and regression plus participant-flow verification.
+- [x] Add an opt-in Evaluation v2 campaign mode with semantic hover/click/focus tracking and automatic server scoring, preserving the existing standard evaluation unchanged.
+- [x] Add separate interaction-v2 instructions, dashboard/XLSX metrics, and regression verification: 43 tests passed; browser campaign creation, consent, E1 navigation/hover and server verified success passed. Temporary campaign/results removed.
+- [ ] Full positive participant walkthrough for E2–E11 requires suitable test applications, offers and public credentials; no real issuance or blockchain writes were performed for this check.
