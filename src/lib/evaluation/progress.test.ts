@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { confirmedTargets } from "./progress";
-import { INTERACTION_INSTRUCTIONS } from "./instructions";
 describe("interaction progress", () => {
   it("never highlights targets before server confirmation", () => {
     expect(confirmedTargets("E1", {})).toEqual([]);

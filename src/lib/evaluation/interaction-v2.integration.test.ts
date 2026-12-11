@@ -25,9 +25,10 @@ describe.skipIf(!sessionPath || !campaignId)("live interaction v2 server rules",
     expect(result.error).toBeNull(); scenarios = result.data!;
     expect(scenarios).toHaveLength(13);
   });
+  let attemptNumber = Math.floor(Date.now() / 1000);
   async function attempt(code: string) {
     const scenario = scenarios.find((s) => s.code === code)!;
-    const result = await db.from("evaluation_attempts").insert({ session_id: sessionId, assignment_id: assignmentId, scenario_id: scenario.id, attempt_number: Math.floor(Date.now() / 1000), status: "in_progress" }).select("id").single();
+    const result = await db.from("evaluation_attempts").insert({ session_id: sessionId, assignment_id: assignmentId, scenario_id: scenario.id, attempt_number: ++attemptNumber, status: "in_progress" }).select("id").single();
     expect(result.error).toBeNull(); return result.data!.id as string;
   }
   for (const code of ["E1", "E2", "E3", "E4", "E5", "E6A", "E6B", "E7A", "E7B", "E8", "E9", "E10", "E11"]) {
@@ -48,6 +49,15 @@ describe.skipIf(!sessionPath || !campaignId)("live interaction v2 server rules",
     for (const target of ["nav.credentials", "nav.applications", "nav.profile"]) expect((await record(target, "click", 0, "dashboard")).error).toBeNull();
     const result = await db.rpc("eval_finalize_attempt_v2", { _attempt_id: id });
     expect(result.error).toBeNull(); expect(result.data).toBe("verified_success");
+    const synced = await db.rpc("eval_v2_sync_progress", { _attempt_id: id });
+    expect(synced.error).toBeNull();
+    expect(synced.data).toMatchObject({ status: "completed", outcome: "verified_success" });
+    const first = await db.from("evaluation_attempts").select("ended_at,active_duration_ms").eq("id", id).single();
+    await db.rpc("eval_v2_sync_progress", { _attempt_id: id });
+    const second = await db.from("evaluation_attempts").select("ended_at,active_duration_ms").eq("id", id).single();
+    expect(second.data).toEqual(first.data);
+    const events = await db.from("evaluation_events").select("id").eq("attempt_id", id).eq("event_type", "scenario_completed");
+    expect(events.data).toHaveLength(1);
   });
   it("participants cannot fabricate public blockchain completion", async () => {
     const result = await db.rpc("eval_v2_record_public_verification", { _token: "test-nonexistent-token" });
@@ -59,5 +69,32 @@ describe.skipIf(!sessionPath || !campaignId)("live interaction v2 server rules",
     expect(update.error).toBeNull();
     expect(update.data!.outcome).toBe("not_assessed");
     expect(update.data!.auto_score_details).toBeNull();
+  });
+  it("E3 cannot finish without a saved application", async () => {
+    const id = await attempt("E3");
+    const result = await db.rpc("eval_v2_sync_progress", { _attempt_id: id });
+    expect(result.error).toBeNull();
+    expect(result.data).toMatchObject({ status: "in_progress", outcome: "not_assessed" });
+  });
+  it("skipped attempts are never automatically completed", async () => {
+    const id = await attempt("E1");
+    await db.from("evaluation_attempts").update({ status: "skipped" }).eq("id", id);
+    const result = await db.rpc("eval_v2_sync_progress", { _attempt_id: id });
+    expect(result.error).toBeNull();
+    expect(result.data).toMatchObject({ status: "skipped" });
+  });
+  it("manual pause prevents completion until the attempt resumes", async () => {
+    const id = await attempt("E1");
+    for (const target of ["dashboard.metric.active", "nav.credentials", "nav.applications", "nav.profile"]) {
+      const result = await db.rpc("eval_v2_record_interaction", { _attempt_id: id, _target_key: target, _interaction: target.startsWith("dashboard") ? "focus" : "click", _duration_ms: target.startsWith("dashboard") ? 800 : 0, _route_key: "dashboard", _input_modality: "keyboard" });
+      expect(result.error).toBeNull();
+    }
+    await db.from("evaluation_attempts").update({ status: "paused" }).eq("id", id);
+    const paused = await db.rpc("eval_v2_sync_progress", { _attempt_id: id });
+    expect(paused.error).toBeNull();
+    expect(paused.data).toMatchObject({ status: "paused", outcome: "verified_success" });
+    await db.from("evaluation_attempts").update({ status: "in_progress" }).eq("id", id);
+    const resumed = await db.rpc("eval_v2_sync_progress", { _attempt_id: id });
+    expect(resumed.data).toMatchObject({ status: "completed", outcome: "verified_success" });
   });
 });
