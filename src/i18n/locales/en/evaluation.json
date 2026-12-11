@@ -81,7 +81,13 @@
     "participantIdNote": "Your evaluation participant ID. Copy it and enter it in the ID field of the USE questionnaire — it lets us link answers to task results without your name or email.",
     "copyId": "Copy ID",
     "idCopied": "ID copied",
-    "idCopyFailed": "Copy failed — please write the ID down manually."
+    "idCopyFailed": "Copy failed — please write the ID down manually.",
+    "gateTitle": "One more step: USE questionnaire",
+    "gateIdLabel": "Your evaluation participant ID",
+    "gateStepCopy": "Copy the ID",
+    "gateStepOpen": "Open the USE questionnaire",
+    "gateLocked": "You can close this window once you have copied the ID and opened the questionnaire.",
+    "gateUnlocked": "Both steps are done — you can close this window now. Your ID stays available in Settings."
   },
   "participantIds": {
     "title": "Your evaluation IDs",

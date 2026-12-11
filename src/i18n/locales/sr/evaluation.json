@@ -81,7 +81,13 @@
     "participantIdNote": "Vaš ID učesnika evaluacije. Kopirajte ga i upišite u polje za ID u USE upitniku — tako povezujemo odgovore sa rezultatima zadataka bez vašeg imena i email adrese.",
     "copyId": "Kopiraj ID",
     "idCopied": "ID je kopiran",
-    "idCopyFailed": "Kopiranje nije uspelo — prepišite ID ručno."
+    "idCopyFailed": "Kopiranje nije uspelo — prepišite ID ručno.",
+    "gateTitle": "Još jedan korak: USE upitnik",
+    "gateIdLabel": "Vaš ID učesnika evaluacije",
+    "gateStepCopy": "Kopirajte ID",
+    "gateStepOpen": "Otvorite USE upitnik",
+    "gateLocked": "Prozor možete zatvoriti tek kada kopirate ID i otvorite upitnik.",
+    "gateUnlocked": "Oba koraka su završena — prozor sada možete zatvoriti. ID je uvek dostupan u Podešavanjima."
   },
   "participantIds": {
     "title": "Vaši ID-evi evaluacije",

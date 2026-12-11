@@ -55,7 +55,7 @@ import { useSignOut } from "@/lib/use-sign-out";
 import { useIdleLogout } from "@/lib/use-idle-logout";
 import { FlaskConical } from "lucide-react";
 import { EvaluationProvider } from "@/lib/evaluation/EvaluationProvider";
-import { EvaluationDrawer, EvaluationHeaderButton, EvaluationInviteDialog, EvaluationTaskPanel } from "@/components/evaluation/EvaluationUI";
+import { EvaluationDrawer, EvaluationHeaderButton, EvaluationInviteDialog, EvaluationTaskPanel, EvaluationUseGateDialog } from "@/components/evaluation/EvaluationUI";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import type { MockUser, Role } from "@/lib/types";
 
@@ -526,6 +526,7 @@ export function AppSidebarLayout() {
       <EvaluationInviteDialog />
       <EvaluationDrawer />
       <EvaluationTaskPanel />
+      <EvaluationUseGateDialog />
     </SidebarProvider>
     </EvaluationProvider>
   );

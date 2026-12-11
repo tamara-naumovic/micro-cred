@@ -2,14 +2,14 @@ import { toast } from "sonner";
 import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { FlaskConical, Pause, Play, SkipForward, LifeBuoy, CheckCircle2, ChevronDown, ChevronUp, X } from "lucide-react";
+import { FlaskConical, Pause, Play, SkipForward, LifeBuoy, CheckCircle2, ChevronDown, ChevronUp, X, Copy, ExternalLink, Circle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { useEvaluation, type EvalScenario } from "@/lib/evaluation/EvaluationProvider";
+import { useEvaluation, useEvaluationUseGate, type EvalScenario } from "@/lib/evaluation/EvaluationProvider";
 import { accumulateActive, scenarioStatus } from "@/lib/evaluation/logic";
 
 function useLoc() {
@@ -141,16 +141,6 @@ export function EvaluationDrawer() {
           ) : (
             <Button variant="outline" className="w-full" onClick={() => setConfirmFinish(true)}>{t("finish.button")}</Button>
           )}
-          {ev.questionnaireUrl && (
-            <div className="space-y-2 rounded-md border border-border p-3">
-              <div className="text-xs text-muted-foreground">{t("finish.participantIdNote")}</div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-sm">{ev.participantId}</span>
-                <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(ev.participantId).then(() => toast.success(t("finish.idCopied")), () => toast.error(t("finish.idCopyFailed"))); }}>{t("finish.copyId")}</Button>
-              </div>
-              <a className="block text-center text-sm text-primary underline" href={ev.questionnaireUrl} target="_blank" rel="noreferrer">{t("finish.questionnaire")}</a>
-            </div>
-          )}
         </div>
       </SheetContent>
     </Sheet>
@@ -272,5 +262,53 @@ export function EvaluationTaskPanel() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Mandatory window after participation ends: the X appears only once the ID was copied and the questionnaire opened. */
+export function EvaluationUseGateDialog() {
+  const g = useEvaluationUseGate();
+  const { t } = useTranslation("evaluation");
+  if (!g) return null;
+  const { gate, canClose } = g;
+  const block = (e: Event) => { if (!canClose) e.preventDefault(); };
+  const copy = () => {
+    void navigator.clipboard.writeText(gate.participantId).then(() => toast.success(t("finish.idCopied")), () => toast.error(t("finish.idCopyFailed")));
+    g.markCopied();
+  };
+  const step = (done: boolean, label: string) => (
+    <li className="flex items-center gap-2">
+      {done ? <CheckCircle2 className="h-4 w-4 text-success" /> : <Circle className="h-4 w-4 text-muted-foreground" />}
+      <span className={done ? "text-foreground" : "text-muted-foreground"}>{label}</span>
+    </li>
+  );
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) g.close(); }}>
+      <DialogContent
+        data-testid="use-gate"
+        className={`max-w-xl ${canClose ? "" : "[&>button:last-child]:hidden"}`}
+        onEscapeKeyDown={block} onPointerDownOutside={block} onInteractOutside={block}
+      >
+        <DialogHeader>
+          <DialogTitle className="text-xl">{t("finish.gateTitle")}</DialogTitle>
+          <DialogDescription>{t("finish.participantIdNote")}</DialogDescription>
+        </DialogHeader>
+        <div className="rounded-lg border-2 border-primary bg-primary/10 px-4 py-6 text-center">
+          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("finish.gateIdLabel")}</div>
+          <div data-testid="use-gate-id" className="mt-2 select-all break-all font-mono text-4xl font-extrabold tracking-widest text-primary sm:text-5xl">{gate.participantId}</div>
+        </div>
+        <div className="grid gap-2">
+          <Button size="lg" className="w-full gap-2 text-base" onClick={copy}><Copy className="h-5 w-5" />{t("finish.copyId")}</Button>
+          <Button size="lg" variant="outline" className="w-full gap-2 text-base" asChild>
+            <a href={gate.questionnaireUrl} target="_blank" rel="noreferrer" onClick={g.markOpened}><ExternalLink className="h-5 w-5" />{t("finish.questionnaire")}</a>
+          </Button>
+        </div>
+        <ol className="space-y-1 text-sm">
+          {step(gate.copied, t("finish.gateStepCopy"))}
+          {step(gate.opened, t("finish.gateStepOpen"))}
+        </ol>
+        <p role="status" className="text-xs text-muted-foreground">{canClose ? t("finish.gateUnlocked") : t("finish.gateLocked")}</p>
+      </DialogContent>
+    </Dialog>
   );
 }

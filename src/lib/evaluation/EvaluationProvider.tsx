@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useStore } from "@/lib/store";
 import { confirmedTargets } from "./progress";
 import { loadEarnerScenarios } from "./scenarios";
+import { canCloseUseGate, readUseGate, writeUseGate, type UseGate } from "./use-gate";
 import {
   CLIENT_EVENT_TYPES, HEARTBEAT_MS, INSTRUCTOR_DEDUPE_MS, TIMER_DEFINITION_VERSION, INTERACTION_HOVER_MAX_MS,
   INTERACTION_HOVER_MIN_MS, INTERACTION_V2_MODE, INTERACTION_V2_SCENARIO_VERSION, accumulateActive, recoverActive, nextAttemptNumber, outcomeOnComplete,
@@ -55,6 +56,11 @@ type Ctx = {
 const EvalCtx = createContext<Ctx | null>(null);
 export const useEvaluation = () => useContext(EvalCtx);
 
+/** USE questionnaire window; lives outside Ctx because the assignment is no longer loaded once participation ends. */
+type UseGateCtx = { gate: UseGate; canClose: boolean; markCopied: () => void; markOpened: () => void; close: () => void };
+const GateCtx = createContext<UseGateCtx | null>(null);
+export const useEvaluationUseGate = () => useContext(GateCtx);
+
 /** Called by sign-out so evaluation state is saved before the session ends (E11). */
 let beforeSignOutHook: (() => Promise<void>) | null = null;
 let eventHook: ((type: string) => void) | null = null;
@@ -80,6 +86,16 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [postponed, setPostponed] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [useGate, setUseGate] = useState<UseGate | null>(null);
+
+  // Restore an unfinished USE questionnaire window after reload or a new sign-in.
+  useEffect(() => {
+    setUseGate(isEarner && userId ? readUseGate(window.localStorage, userId) : null);
+  }, [isEarner, userId]);
+  const updateUseGate = useCallback((next: UseGate | null) => {
+    setUseGate(next);
+    if (userId) writeUseGate(window.localStorage, userId, next);
+  }, [userId]);
   const [completedScenario, setCompletedScenario] = useState<EvalAttempt | null>(null);
   const recovered = useRef(false);
   const syncProgressRef = useRef<(id: string) => Promise<void>>(async () => {});
@@ -387,9 +403,10 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
   const finishParticipation = useCallback(async () => {
     if (activeAttempt) await patchAttempt(activeAttempt.id, { ...freeze(activeAttempt), status: "abandoned", ended_at: new Date().toISOString() });
     await logEvent("session_finished", {}, null);
+    if (assignment && questionnaireUrl) updateUseGate({ assignmentId: assignment.id, participantId: assignment.anonymous_export_id, questionnaireUrl, copied: false, opened: false });
     await consent("finish");
     setPanelOpen(false);
-  }, [activeAttempt, patchAttempt, logEvent, consent]);
+  }, [activeAttempt, patchAttempt, logEvent, consent, assignment, questionnaireUrl, updateUseGate]);
 
   // Semantic page events while a scenario is active.
   useEffect(() => {
@@ -527,5 +544,12 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
     accept, postpone, decline, finishParticipation, start, pause, resume, skip, complete, openHelp, closeHelp, instructorHelp,
   } : null;
 
-  return <EvalCtx.Provider value={value}>{children}</EvalCtx.Provider>;
+  const gateValue: UseGateCtx | null = useGate ? {
+    gate: useGate, canClose: canCloseUseGate(useGate),
+    markCopied: () => updateUseGate({ ...useGate, copied: true }),
+    markOpened: () => updateUseGate({ ...useGate, opened: true }),
+    close: () => { if (canCloseUseGate(useGate)) updateUseGate(null); },
+  } : null;
+
+  return <EvalCtx.Provider value={value}><GateCtx.Provider value={gateValue}>{children}</GateCtx.Provider></EvalCtx.Provider>;
 }
