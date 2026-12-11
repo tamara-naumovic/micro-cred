@@ -68,17 +68,19 @@ Dodatni klikovi i duži hoveri su pokazatelji snalaženja, ne automatski razlog 
 
 ## Redosled implementacije
 
-1. **Semantički događaji:** centralni hover/click/focus evaluator u `EvaluationProvider`, oznake na postojećim Earner kontrolama, ograničavanje i deduplikacija događaja.
-2. **Bezbedno upisivanje:** RPC za interakcije koji proverava pristanak, aktivan pokušaj, dozvoljeni cilj, rutu i vlasništvo nad entitetom. Automatsko bodovanje prihvata samo RPC/server događaje; običan klijentski insert ne može da ih falsifikuje.
-3. **Nova pravila:** serversko bodovanje svih 13 scenarija, čuvanje detalja ocene i provera identiteta entiteta i redosleda promena za E3, E6A/B i E7A/B.
-4. **Nova uputstva:** svih 13 tekstova na engleskom i srpskom u verziji `interaction-v1`; stare verzije i kampanje ostaju neizmenjene. Uklanja se samoprijava uspeha za tu verziju.
-5. **Izveštaji:** zajedničke formule za dashboard i XLSX, uz detalje automatike i interakcione metrike bez ličnih podataka.
-6. **Provera:** test za svaki scenario i pravila hover/focus/touch, privatnosti, preskakanja, preduslova i zaštite od klijentskog falsifikovanja; zatim ručni prolaz sa najmanje dva Earner test naloga.
+1. **Izbor režima kampanje:** pri kreiranju administrator bira „Standardna evaluacija“ ili „Evaluation v2 — hover/click“. Standardna ostaje podrazumevana; izbor režima se ne menja nakon prvog pokušaja. Lista kampanja jasno prikazuje režim.
+2. **Semantički događaji:** centralni hover/click/focus evaluator u `EvaluationProvider`, oznake na postojećim Earner kontrolama, ograničavanje i deduplikacija događaja. Listeneri i dodatni događaji aktiviraju se isključivo za Evaluation v2.
+3. **Bezbedno upisivanje:** RPC za interakcije koji proverava pristanak, aktivan Evaluation v2 pokušaj, dozvoljeni cilj, rutu i vlasništvo nad entitetom. Automatsko bodovanje prihvata samo RPC/server događaje; običan klijentski insert ne može da ih falsifikuje.
+4. **Nova pravila:** serversko bodovanje svih 13 v2 scenarija, čuvanje detalja ocene i provera identiteta entiteta i redosleda promena za E3, E6A/B i E7A/B. Postojeći finalizer za stare kampanje ostaje na starim pravilima.
+5. **Nova uputstva:** svih 13 tekstova na engleskom i srpskom u zasebnom skupu `v2`; stari scenariji i kampanje ostaju neizmenjeni. Samoprijava uspeha uklanja se samo u Evaluation v2.
+6. **Izveštaji:** postojeći prikaz i XLSX ostaju za standardne kampanje; Evaluation v2 dobija dodatne interakcione kolone i detalje automatike, sa istim formulama na dashboardu i u izvozu.
+7. **Provera:** test za svaki v2 scenario i pravila hover/focus/touch, privatnosti, preskakanja, preduslova i zaštite od klijentskog falsifikovanja; regresioni testovi dokazuju da standardna evaluacija radi nepromenjeno. Zatim ručni prolaz oba režima sa najmanje dva Earner test naloga.
 
 ## Tehnički detalji
 
+- `evaluation_campaigns`: dodaje se `evaluation_mode` sa podrazumevanom vrednošću `standard`; svi postojeći redovi ostaju standardni. Evaluation v2 koristi zasebne scenario ID-jeve u verziji `v2`, pa se rezultati ne mešaju.
 - `evaluation_events`: proširena dozvoljena metadata polja (`target_key`, `interaction`, `duration_ms`, `route_key`, `input_modality`); izvoz i dalje koristi strogi allowlist.
 - `evaluation_attempts`: dodati strukturisane detalje automatske ocene i verziju pravila; postojeća zaštita ishoda ostaje.
-- `EvaluationProvider.tsx`, `logic.ts`, odgovarajuće Earner rute, `ShareDialog`, javna provera i `NotificationsList`: samo oznake i prijava događaja, bez izmene poslovnih operacija.
-- `eval_finalize_attempt` i postojeći fail-safe okidači: nova deterministička pravila; greška evaluacije nikada ne sme blokirati prijavu, deljenje, prihvatanje kredencijala, odjavu ili blockchain tok.
-- `admin.evaluation.tsx`, `workbook.ts`, `logic.test.ts` i `workbook.test.ts`: iste agregacije i proverljivi rezultati.
+- `EvaluationProvider.tsx`: učitava režim kampanje; postojeći tok ostaje nepromenjen za `standard`, a v2 posebno uključuje praćenje i automatsko završavanje. Odgovarajuće Earner rute, `ShareDialog`, javna provera i `NotificationsList` dobijaju samo oznake i prijavu događaja, bez izmene poslovnih operacija.
+- Zaseban v2 serverski finalizer i postojeći fail-safe okidači: nova deterministička pravila važe samo za v2 scenario ID-jeve; greška evaluacije nikada ne sme blokirati prijavu, deljenje, prihvatanje kredencijala, odjavu ili blockchain tok.
+- `admin.evaluation.tsx`, `workbook.ts`, `logic.test.ts` i `workbook.test.ts`: izbor i prikaz režima, v2 agregacije i regresione provere standardnog režima.
