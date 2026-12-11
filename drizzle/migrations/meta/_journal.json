@@ -57,6 +57,27 @@
       "when": 1796998602583,
       "tag": "0007_tighten_interaction_v2_entity_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796998738078,
+      "tag": "0008_harden_interaction_v2_tracking",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796998963434,
+      "tag": "0009_align_interaction_v2_final_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796999044879,
+      "tag": "0010_validate_evaluation_campaign_mode",
+      "breakpoints": true
     }
   ]
 }

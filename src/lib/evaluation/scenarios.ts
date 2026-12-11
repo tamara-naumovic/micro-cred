@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { availableScenarioVersions, loadScenarioVersion } from "./logic";
+import { availableScenarioVersions, loadScenarioVersion, INTERACTION_V2_SCENARIO_VERSION } from "./logic";
 
 const db = supabase as any;
 
@@ -9,6 +9,7 @@ export function loadEarnerScenarios<T>(version: string | null | undefined): Prom
     const { data, error } = await db.from("evaluation_scenarios").select("*")
       .eq("role", "earner").eq("version", requested).order("sort_order");
     if (error) throw error;
+    if (requested === INTERACTION_V2_SCENARIO_VERSION && !data?.length) throw new Error("Evaluation v2 scenarios are unavailable");
     return data ?? [];
   });
 }
@@ -16,5 +17,5 @@ export function loadEarnerScenarios<T>(version: string | null | undefined): Prom
 export async function loadEarnerScenarioVersions(): Promise<string[]> {
   const { data, error } = await db.from("evaluation_scenarios").select("version").eq("role", "earner");
   if (error) throw error;
-  return availableScenarioVersions(data ?? []);
+  return availableScenarioVersions((data ?? []).filter((row: { version: string }) => row.version !== INTERACTION_V2_SCENARIO_VERSION));
 }

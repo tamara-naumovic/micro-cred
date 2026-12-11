@@ -80,7 +80,7 @@ function EvaluationAdmin() {
     const camp = campaigns.find((c) => c.id === id);
     const [{ data: a }, sc] = await Promise.all([
       db.from("evaluation_assignments").select("*").eq("campaign_id", id).order("invited_at"),
-      loadEarnerScenarios<Row>(camp?.version),
+      loadEarnerScenarios<Row>(camp?.evaluation_mode === INTERACTION_V2_MODE ? INTERACTION_V2_SCENARIO_VERSION : camp?.version),
     ]);
     setAssignments(a ?? []);
     setScenarios(sc);
@@ -122,7 +122,7 @@ function EvaluationAdmin() {
   const createCampaign = async () => {
     if (!form.name.trim() || !form.version.trim()) return;
     const { error } = await db.from("evaluation_campaigns").insert({
-      name: form.name.trim(), version: form.version.trim(), evaluation_mode: form.evaluation_mode,
+      name: form.name.trim(), version: form.evaluation_mode === INTERACTION_V2_MODE ? INTERACTION_V2_SCENARIO_VERSION : form.version.trim(), evaluation_mode: form.evaluation_mode,
       starts_at: form.starts_at ? new Date(form.starts_at).toISOString() : new Date().toISOString(),
       ends_at: form.ends_at ? new Date(form.ends_at).toISOString() : null,
       use_questionnaire_url: form.use_questionnaire_url.trim() || null, created_by: activeUser?.id,
@@ -274,7 +274,7 @@ function EvaluationAdmin() {
               </Select>
               <p className="text-xs text-muted-foreground">{form.evaluation_mode === INTERACTION_V2_MODE ? t("admin.modeV2Description") : t("admin.modeStandardDescription")}</p>
               <Input aria-label={t("admin.version")} placeholder={t("admin.version")} value={form.version} disabled={form.evaluation_mode === INTERACTION_V2_MODE} onChange={(e) => setForm({ ...form, version: e.target.value })} />
-              {versions.length > 0 && (
+              {form.evaluation_mode !== INTERACTION_V2_MODE && versions.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {versions.map((version) => (
                     <button key={version} type="button" onClick={() => setForm({ ...form, version })}
@@ -282,7 +282,7 @@ function EvaluationAdmin() {
                   ))}
                 </div>
               )}
-              {form.version.trim() && !versions.includes(form.version.trim()) && (
+              {form.evaluation_mode !== INTERACTION_V2_MODE && form.version.trim() && !versions.includes(form.version.trim()) && (
                 <p className="text-xs text-muted-foreground">{t("admin.versionFallback")}</p>
               )}
               <Label className="text-xs">{t("admin.startsAt")}</Label>

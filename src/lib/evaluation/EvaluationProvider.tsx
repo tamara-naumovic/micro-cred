@@ -5,7 +5,7 @@ import { useStore } from "@/lib/store";
 import { loadEarnerScenarios } from "./scenarios";
 import {
   CLIENT_EVENT_TYPES, HEARTBEAT_MS, INSTRUCTOR_DEDUPE_MS, TIMER_DEFINITION_VERSION, INTERACTION_HOVER_MAX_MS,
-  INTERACTION_HOVER_MIN_MS, INTERACTION_V2_MODE, accumulateActive, recoverActive, nextAttemptNumber, outcomeOnComplete,
+  INTERACTION_HOVER_MIN_MS, INTERACTION_V2_MODE, INTERACTION_V2_SCENARIO_VERSION, accumulateActive, recoverActive, nextAttemptNumber, outcomeOnComplete,
   outcomeOnSkip, pageEventFor, routeKeyFor, sanitizeMeta, type Outcome,
 } from "./logic";
 
@@ -79,12 +79,15 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
   const [helpOpen, setHelpOpen] = useState(false);
   const recovered = useRef(false);
   const lastInstructor = useRef<Record<string, number>>({});
+  const pendingInteractions = useRef(new Set<Promise<unknown>>());
 
   const load = useCallback(async () => {
     if (!isEarner || !userId) { setAssignment(null); setEvaluationMode("standard"); return; }
-    const { data: a } = await db.from("evaluation_assignments")
+    const { data: candidates } = await db.from("evaluation_assignments")
       .select("id, campaign_id, enabled, consent_status, anonymous_export_id, evaluation_campaigns(status, use_questionnaire_url, version, evaluation_mode)")
-      .eq("user_id", userId).eq("enabled", true).order("invited_at", { ascending: false }).limit(1).maybeSingle();
+      .eq("user_id", userId).eq("enabled", true).in("consent_status", ["invited", "accepted"])
+      .order("invited_at", { ascending: false });
+    const a = candidates?.find((row: any) => row.evaluation_campaigns?.status === "active");
     if (!a || a.evaluation_campaigns?.status !== "active") { setAssignment(null); setEvaluationMode("standard"); return; }
     setAssignment({ id: a.id, campaign_id: a.campaign_id, enabled: a.enabled, consent_status: a.consent_status, anonymous_export_id: a.anonymous_export_id });
     setEvaluationMode(a.evaluation_campaigns?.evaluation_mode ?? "standard");
@@ -92,7 +95,7 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
     try { setPostponed(sessionStorage.getItem(POSTPONE_KEY(a.id)) === "1"); } catch { /* ignore */ }
     if (a.consent_status !== "accepted") return;
     const [sc, { data: at }, { data: ses }] = await Promise.all([
-      loadEarnerScenarios<EvalScenario>(a.evaluation_campaigns?.version),
+      loadEarnerScenarios<EvalScenario>(a.evaluation_campaigns?.evaluation_mode === INTERACTION_V2_MODE ? INTERACTION_V2_SCENARIO_VERSION : a.evaluation_campaigns?.version),
       db.from("evaluation_attempts").select("*").eq("assignment_id", a.id).order("started_at"),
       db.from("evaluation_sessions").select("id").eq("assignment_id", a.id).eq("status", "active").order("started_at", { ascending: false }).limit(1).maybeSingle(),
     ]);
@@ -152,7 +155,7 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
     routeOverride?: string,
   ) => {
     if (!isInteractionV2 || !activeAttempt || activeAttempt.status !== "in_progress") return false;
-    const { error } = await db.rpc("eval_v2_record_interaction", {
+    const request = Promise.resolve(db.rpc("eval_v2_record_interaction", {
       _attempt_id: activeAttempt.id,
       _target_key: targetKey,
       _interaction: interaction,
@@ -160,8 +163,12 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
       _route_key: routeOverride ?? routeKeyFor(pathname),
       _input_modality: inputModality,
       _entity_id: entityId || null,
-    });
-    return !error;
+    }));
+    pendingInteractions.current.add(request);
+    try {
+      const { error } = await request;
+      return !error;
+    } finally { pendingInteractions.current.delete(request); }
   }, [activeAttempt, isInteractionV2, pathname]);
 
   const ensureSession = useCallback(async (): Promise<string | null> => {
@@ -192,9 +199,10 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
 
   const pause = useCallback(async () => {
     if (!activeAttempt || activeAttempt.status !== "in_progress") return;
+    if (isInteractionV2) await Promise.allSettled([...pendingInteractions.current]);
     await patchAttempt(activeAttempt.id, { ...freeze(activeAttempt), status: "paused" });
     await logEvent("scenario_paused");
-  }, [activeAttempt, patchAttempt, logEvent]);
+  }, [activeAttempt, patchAttempt, logEvent, isInteractionV2]);
 
   const resume = useCallback(async () => {
     if (!activeAttempt || activeAttempt.status !== "paused") return;
@@ -244,9 +252,10 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
 
   const complete = useCallback(async (selfReportedDone: boolean, feedback: string) => {
     if (!activeAttempt) return;
+    if (isInteractionV2) await Promise.allSettled([...pendingInteractions.current]);
     // Read the current row: the server may have verified the task since this tab last loaded it.
     const { data: fresh } = await db.from("evaluation_attempts").select("outcome").eq("id", activeAttempt.id).single();
-    const outcome = outcomeOnComplete((fresh?.outcome ?? activeAttempt.outcome) as Outcome, selfReportedDone);
+    const outcome = outcomeOnComplete((fresh?.outcome ?? activeAttempt.outcome) as Outcome, isInteractionV2 ? false : selfReportedDone);
     await logEvent("scenario_completed", { result: outcome });
     await patchAttempt(activeAttempt.id, {
       ...freeze(activeAttempt), status: "completed", outcome, ended_at: new Date().toISOString(),
@@ -254,7 +263,7 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
     });
     await refreshAfterFinalize(activeAttempt.id);
     setPanelOpen(true);
-  }, [activeAttempt, patchAttempt, logEvent]);
+  }, [activeAttempt, patchAttempt, logEvent, isInteractionV2, refreshAfterFinalize]);
 
   const openHelp = useCallback(async () => {
     if (!activeAttempt || activeAttempt.help_started_at) return;
@@ -416,6 +425,7 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
       if (activeScenario?.code === "E11") {
         // Server records the logout before the session is destroyed; v2 is scored independently.
         if (isInteractionV2) await recordInteraction("account.signout", "click", 0, "mouse");
+        if (isInteractionV2) await Promise.allSettled([...pendingInteractions.current]);
         await db.rpc("eval_record_logout");
         if (isInteractionV2) await db.rpc("eval_finalize_attempt_v2", { _attempt_id: activeAttempt.id });
         await patchAttempt(activeAttempt.id, { ...freeze(activeAttempt), status: "completed", ended_at: new Date().toISOString() });
