@@ -51,14 +51,15 @@
       "noMatch": "Nijedan posao ne odgovara trenutnim filterima."
     },
     "toasts": {
-      "retrySubmitted": "Zahtev za ponovni pokušaj sidrenja je podnet",
+      "retrySubmitted": "Stavljeno u red — sidrenje se šalje pri sledećem pokretanju (oko minut)",
       "retryFailed": "Ponovni pokušaj nije uspeo",
       "cancelled": "Posao je otkazan",
       "repaired": "Akreditiv je popravljen i sidren",
       "repairedFields": "Polja akreditiva su popravljena. Sidrenje će se uskoro ponoviti.",
       "repairFailed": "Popravka nije uspela",
       "processed": "Obrađen {{count}} posao",
-      "processed_plural": "Obrađeno {{count}} poslova"
+      "processed_plural": "Obrađeno {{count}} poslova",
+      "busy": "Drugo sidrenje je trenutno u toku. Pokušajte ponovo za koji trenutak."
     }
   }
 }

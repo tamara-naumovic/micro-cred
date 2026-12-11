@@ -51,14 +51,15 @@
       "noMatch": "No jobs match the current filters."
     },
     "toasts": {
-      "retrySubmitted": "Anchor retry submitted",
+      "retrySubmitted": "Queued — the anchoring worker sends it on its next run (about a minute)",
       "retryFailed": "Retry failed",
       "cancelled": "Job cancelled",
       "repaired": "Credential repaired and anchored",
       "repairedFields": "Credential fields repaired. Anchor will retry shortly.",
       "repairFailed": "Repair failed",
       "processed": "Processed {{count}} job",
-      "processed_plural": "Processed {{count}} jobs"
+      "processed_plural": "Processed {{count}} jobs",
+      "busy": "Another anchoring run is in progress. Try again in a moment."
     }
   }
 }

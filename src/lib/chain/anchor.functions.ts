@@ -180,98 +180,11 @@ export const enqueueAnchor = createServerFn({ method: "POST" })
     }
     await supabase
       .from("credentials")
-      .update({ chain_status: "pending" } as never)
+      .update({ chain_status: "queued" } as never)
       .eq("id", data.credentialId);
 
     return { ok: true };
   });
-
-/** Internal: process a single anchor job. Used by the cron worker. */
-export async function processAnchor(credentialId: string): Promise<{
-  ok: boolean;
-  skipped?: boolean;
-  txHash?: string;
-  error?: string;
-}> {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { isChainConfigured, submitAnchor, ChainNotConfiguredError } = await import(
-    "./bloxberg.server"
-  );
-
-  const { data, error } = await supabaseAdmin
-    .from("credentials")
-    .select(
-      "id, template_id, title, earner_id, earner_name, issuer_id, issuer_name, issued_at, expires_at, status, source, subcategory, level, ects, skills, grade, credential_hash, learner_commitment, template_ref, vc_json, chain_status",
-    )
-    .eq("id", credentialId)
-    .maybeSingle();
-  if (error) return { ok: false, error: error.message };
-  if (!data) return { ok: false, error: "Credential not found" };
-
-  const cred = await computeAndPersistHashes(
-    supabaseAdmin as never,
-    data as unknown as CredentialRow,
-  );
-
-  if (!isChainConfigured()) {
-    await supabaseAdmin
-      .from("credentials")
-      .update({ chain_status: "pending", chain_error: "Chain not configured" } as never)
-      .eq("id", credentialId);
-    return { ok: false, skipped: true, error: "Chain not configured" };
-  }
-
-  const issuedAtSec = Math.floor(new Date(cred.issued_at).getTime() / 1000);
-  const expiresAtSec = cred.expires_at
-    ? Math.floor(new Date(cred.expires_at).getTime() / 1000)
-    : 0;
-  const statusInt =
-    cred.status === "revoked"
-      ? STATUS_REVOKED
-      : cred.status === "expired"
-        ? STATUS_EXPIRED
-        : STATUS_ACTIVE;
-
-  await supabaseAdmin
-    .from("credentials")
-    .update({ chain_status: "submitted", chain_submitted_at: new Date().toISOString() } as never)
-    .eq("id", credentialId);
-
-  try {
-    const res = await submitAnchor({
-      credentialIdHex: cred.id.replace(/-/g, ""),
-      documentHashHex: cred.credential_hash!,
-      learnerCommitmentHex: cred.learner_commitment!,
-      templateRefHex: cred.template_ref!,
-      issuedAt: issuedAtSec,
-      expiresAt: expiresAtSec,
-      status: statusInt,
-      issuerNameSnapshot: cred.issuer_name,
-    });
-    await supabaseAdmin
-      .from("credentials")
-      .update({
-        chain_status: "confirmed",
-        chain_tx_hash: res.txHash ?? null,
-        chain_block_number: res.blockNumber || null,
-        chain_issuer_address: res.issuerAddress,
-        chain_contract_address: res.contractAddress,
-        chain_confirmed_at: new Date().toISOString(),
-        chain_error: res.alreadyAnchored
-          ? "Recovered: credential was already on chain"
-          : null,
-      } as never)
-      .eq("id", credentialId);
-    return { ok: true, txHash: res.txHash ?? undefined };
-  } catch (e) {
-    const msg = e instanceof ChainNotConfiguredError ? "Chain not configured" : (e as Error).message;
-    await supabaseAdmin
-      .from("credentials")
-      .update({ chain_status: "failed", chain_error: msg } as never)
-      .eq("id", credentialId);
-    return { ok: false, error: msg };
-  }
-}
 
 // ============================================================================
 // New, plan-aligned server functions (Phase 2-6)
@@ -423,7 +336,6 @@ export const publishTemplateAndAnchor = createServerFn({ method: "POST" })
       } as never)
       .eq("id", t.id);
 
-    const { isChainConfigured: chainCfg } = await import("./bloxberg.server");
     const contractAddress =
       process.env.TEMPLATE_REGISTRY_ADDRESS || process.env.BLOXBERG_CONTRACT_ADDRESS || "";
 
@@ -441,46 +353,10 @@ export const publishTemplateAndAnchor = createServerFn({ method: "POST" })
       } as never);
     if (bErr && !/duplicate/i.test(bErr.message)) throw new Error(bErr.message);
 
-    // Queue or anchor
-    if (data.anchorMode === "later" || !chainCfg()) {
-      const { error: qErr } = await supabaseAdmin
-        .from("template_anchor_jobs")
-        .insert({
-          template_id: t.id,
-          template_version: version,
-          operation: "anchor_template",
-          status: "queued",
-        } as never);
-      if (qErr && !/duplicate/i.test(qErr.message)) throw new Error(qErr.message);
-      await supabaseAdmin
-        .from("template_blockchain_records")
-        .update({ blockchain_status: "queued" } as never)
-        .eq("template_id", t.id)
-        .eq("template_version", version);
-      await supabaseAdmin
-        .from("templates")
-        .update({ blockchain_status: "queued" } as never)
-        .eq("id", t.id);
-      return { ok: true, version, mode: "queued" as const };
-    }
-
-    // Anchor now
-    const { processTemplateAnchor } = await import("./worker.server");
-    const res = await processTemplateAnchor(t.id, version);
-    // Always record a job row so it appears in the queue history
-    await supabaseAdmin
-      .from("template_anchor_jobs")
-      .insert({
-        template_id: t.id,
-        template_version: version,
-        operation: "anchor_template",
-        status: res.ok ? "done" : "failed",
-        attempts: 1,
-        last_error: res.ok ? null : (res.error ?? null),
-        last_attempt_at: new Date().toISOString(),
-        transaction_hash: res.txHash ?? null,
-      } as never);
-    return { ok: true, version, mode: "now" as const, result: res };
+    // Always queue: the background worker sends the transaction (never inside this request).
+    const { enqueueTemplateJob } = await import("./queue.server");
+    await enqueueTemplateJob(t.id, version);
+    return { ok: true, version, mode: "queued" as const };
   });
 
 /** Internal helper: ensure a template is confirmed on-chain before anchoring a credential. */
@@ -693,8 +569,9 @@ export const anchorTemplateNow = createServerFn({ method: "POST" })
   .inputValidator((d: { templateId: string; version: string }) => d)
   .handler(async ({ data, context }) => {
     await assertIssuerForTemplate(context.supabase as never, context.userId, data.templateId);
-    const { processTemplateAnchor } = await import("./worker.server");
-    return processTemplateAnchor(data.templateId, data.version);
+    const { enqueueTemplateJob } = await import("./queue.server");
+    const res = await enqueueTemplateJob(data.templateId, data.version, { resetAttempts: true });
+    return { ok: true, queued: true, alreadyInProgress: !res.queued };
   });
 
 /** Anchor a single credential now (manual). Blocks if template not anchored. */
@@ -726,8 +603,9 @@ export const anchorCredentialNow = createServerFn({ method: "POST" })
     if (!tplCheck.anchored) {
       throw new Error(tplCheck.reason ?? "Template not yet anchored");
     }
-    const { processCredentialAnchor } = await import("./worker.server");
-    return processCredentialAnchor(data.credentialId);
+    const { enqueueCredentialJob } = await import("./queue.server");
+    const res = await enqueueCredentialJob(data.credentialId, "anchor_credential", { resetAttempts: true });
+    return { ok: true, queued: true, alreadyInProgress: !res.queued };
   });
 
 /** Cancel a queued anchor job. */
@@ -747,7 +625,7 @@ export const cancelAnchorJob = createServerFn({ method: "POST" })
     const j = job as Record<string, any>;
     const entityId = data.entityKind === "template" ? j.template_id : j.credential_id;
     await assertJobAccess(supabase as never, userId, { entity_type: data.entityKind, entity_id: entityId });
-    if (j.status === "done" || j.status === "running") {
+    if (j.status === "done" || j.status === "running" || j.status === "submitted") {
       throw new Error("Job is no longer cancellable");
     }
     await (supabaseAdmin as any)
@@ -811,45 +689,18 @@ export const revokeCredentialOnChain = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     if (alreadyConfirmed) {
-      // Idempotent job creation (one revoke job per credential).
-      const { data: existingJob } = await supabaseAdmin
+      // Idempotent: one revoke job per credential; the background worker sends the transaction.
+      const { data: doneJob } = await supabaseAdmin
         .from("credential_anchor_jobs")
-        .select("id, status")
+        .select("id")
         .eq("credential_id", data.credentialId)
         .eq("operation", "revoke_credential")
+        .eq("status", "done")
         .maybeSingle();
-      if (existingJob) {
-        const ej = existingJob as { id: string; status: string };
-        if (ej.status !== "done") {
-          await supabaseAdmin
-            .from("credential_anchor_jobs")
-            .update({ status: "queued", last_error: null, next_attempt_at: null } as never)
-            .eq("id", ej.id);
-        }
-      } else {
-        await supabaseAdmin.from("credential_anchor_jobs").insert({
-          credential_id: data.credentialId,
-          operation: "revoke_credential",
-          status: "queued",
-        } as never);
-      }
-
-      // Best-effort inline submission so the issuer sees an immediate result;
-      // on failure the queued job is retried by the worker/cron.
-      try {
-        const { processCredentialRevoke } = await import("./worker.server");
-        const res = await processCredentialRevoke(data.credentialId);
-        if (res.ok) {
-          return {
-            ok: true,
-            mode: res.alreadyRevoked ? "on_chain_already_revoked" : "on_chain_revoked",
-            txHash: res.txHash ?? null,
-          };
-        }
-        return { ok: true, mode: "on_chain_revoke_queued", error: res.error ?? null };
-      } catch (e) {
-        return { ok: true, mode: "on_chain_revoke_queued", error: (e as Error).message };
-      }
+      if (doneJob) return { ok: true, mode: "on_chain_already_revoked", txHash: null };
+      const { enqueueCredentialJob } = await import("./queue.server");
+      await enqueueCredentialJob(data.credentialId, "revoke_credential", { resetAttempts: true });
+      return { ok: true, mode: "on_chain_revoke_queued", txHash: null };
     }
 
 
@@ -1103,134 +954,40 @@ export const retryAnchorJob = createServerFn({ method: "POST" })
 
     const jobOperation = (j.operation as string | null) ?? (data.entityKind === "template" ? "anchor_template" : "anchor_credential");
 
-    // On-chain revocation retry: dedicated path, never the issuance branch.
-    if (jobOperation === "revoke_credential") {
-      await (supabaseAdmin as any)
-        .from(table)
-        .update({ status: "running", last_error: null } as never)
-        .eq("id", data.jobId);
-      const { processCredentialRevoke } = await import("./worker.server");
-      const rres = await processCredentialRevoke(entityId);
-      await (supabaseAdmin as any)
-        .from(table)
-        .update({
-          status: rres.ok ? "done" : "failed",
-          attempts: (j.attempts ?? 0) + 1,
-          last_error: rres.ok ? null : (rres.error ?? "unknown error"),
-          last_attempt_at: new Date().toISOString(),
-          transaction_hash: rres.txHash ?? j.transaction_hash ?? null,
-        } as never)
-        .eq("id", data.jobId);
-      return { ok: rres.ok, error: rres.error };
-    }
+    if (j.status === "running" || j.status === "submitted") throw new Error("Job is already in progress");
 
-    // For credential jobs, refuse to run if the template is not anchored.
-    if (data.entityKind === "credential") {
-
+    // For credential issuance jobs, refuse while the template is not anchored.
+    if (data.entityKind === "credential" && jobOperation === "anchor_credential") {
       const { data: cred } = await supabaseAdmin
         .from("credentials")
         .select("template_id")
         .eq("id", entityId)
         .maybeSingle();
       const tplCheck = await isTemplateAnchored(supabaseAdmin, (cred as any)?.template_id);
-      if (!tplCheck.anchored) {
-        const nowIso = new Date().toISOString();
-        await (supabaseAdmin as any)
-          .from(table)
-          .update({
-            status: "failed",
-            attempts: (j.attempts ?? 0) + 1,
-            last_error: tplCheck.reason,
-            last_attempt_at: nowIso,
-            next_attempt_at: new Date(Date.now() + 2 * 60_000).toISOString(),
-          } as never)
-          .eq("id", data.jobId);
-        throw new Error(tplCheck.reason ?? "Template not yet anchored");
-      }
+      if (!tplCheck.anchored) throw new Error(tplCheck.reason ?? "Template not yet anchored");
     }
 
-    // Re-queue and kick off immediately.
-    await (supabaseAdmin as any)
-      .from(table)
-      .update({ status: "queued", last_error: null } as never)
-      .eq("id", data.jobId);
-
-    let res: { ok: boolean; error?: string; txHash?: string };
-    if (data.entityKind === "credential") {
-      const { processCredentialAnchor } = await import("./worker.server");
-      res = await processCredentialAnchor(entityId);
+    // Re-queue only; the background worker sends the transaction on its next run.
+    const { enqueueCredentialJob, enqueueTemplateJob } = await import("./queue.server");
+    if (data.entityKind === "template") {
+      await enqueueTemplateJob(entityId, j.template_version ?? "1.0");
     } else {
-      const version = j.template_version ?? "1.0";
-      const { processTemplateAnchor } = await import("./worker.server");
-      res = await processTemplateAnchor(entityId, version);
+      await enqueueCredentialJob(
+        entityId,
+        jobOperation as "anchor_credential" | "revoke_credential" | "supersede_credential",
+      );
     }
-
-    await (supabaseAdmin as any)
-      .from(table)
-      .update({
-        status: res.ok ? "done" : "failed",
-        attempts: (j.attempts ?? 0) + 1,
-        last_error: res.ok ? null : (res.error ?? "unknown error"),
-        last_attempt_at: new Date().toISOString(),
-        transaction_hash: res.txHash ?? j.transaction_hash ?? null,
-      } as never)
-      .eq("id", data.jobId);
-
-    return { ok: res.ok, error: res.error };
+    return { ok: true, queued: true, error: undefined as string | undefined };
   });
 
 // ============================================================================
 // Earner acceptance flow
 // ============================================================================
 
+/** Acceptance only enqueues; the background worker anchors (never inside the earner's request). */
 async function enqueueAcceptedAnchor(credentialId: string): Promise<void> {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { isChainConfigured } = await import("./bloxberg.server");
-
-  // Create the anchor job (idempotent).
-  const { error: jobErr } = await supabaseAdmin
-    .from("credential_anchor_jobs")
-    .insert({
-      credential_id: credentialId,
-      operation: "anchor_credential",
-      status: "queued",
-    } as never);
-  if (jobErr && !/duplicate/i.test(jobErr.message)) throw new Error(jobErr.message);
-
-  await supabaseAdmin
-    .from("credentials")
-    .update({ chain_status: "queued" } as never)
-    .eq("id", credentialId);
-  await supabaseAdmin
-    .from("credential_blockchain_records")
-    .update({ blockchain_status: "queued" } as never)
-    .eq("credential_id", credentialId);
-
-  if (!isChainConfigured()) return;
-
-  // Look up the credential's template and check whether it is anchored.
-  const { data: cred } = await supabaseAdmin
-    .from("credentials")
-    .select("template_id")
-    .eq("id", credentialId)
-    .maybeSingle();
-  const tplCheck = await isTemplateAnchored(supabaseAdmin, (cred as any)?.template_id);
-  if (!tplCheck.anchored) return; // Worker will retry later
-
-  const { processCredentialAnchor } = await import("./worker.server");
-  const res = await processCredentialAnchor(credentialId);
-  await supabaseAdmin
-    .from("credential_anchor_jobs")
-    .update({
-      status: res.ok ? "done" : "failed",
-      attempts: 1,
-      last_error: res.ok ? null : (res.error ?? null),
-      last_attempt_at: new Date().toISOString(),
-      transaction_hash: res.txHash ?? null,
-    } as never)
-    .eq("credential_id", credentialId)
-    .eq("operation", "anchor_credential")
-    .in("status", ["queued", "running", "failed"]);
+  const { enqueueCredentialJob } = await import("./queue.server");
+  await enqueueCredentialJob(credentialId, "anchor_credential");
 }
 
 /** Earner accepts a credential pending their acceptance. */
@@ -1742,66 +1499,12 @@ export const repairCredentialChainFields = createServerFn({ method: "POST" })
       full as Record<string, any>,
     );
 
-    // Reset chain status + clear last error so worker will pick it up again.
-    await supabaseAdmin
-      .from("credentials")
-      .update({ chain_status: "queued", chain_error: null } as never)
-      .eq("id", data.credentialId);
+    // Re-queue with a fresh attempt budget; a job already in flight is left alone.
+    const { enqueueCredentialJob } = await import("./queue.server");
+    await enqueueCredentialJob(data.credentialId, "anchor_credential", { resetAttempts: true });
 
-    // Reset / insert the anchor job.
-    const nowIso = new Date().toISOString();
-    const { data: existingJob } = await (supabaseAdmin as any)
-      .from("credential_anchor_jobs")
-      .select("id")
-      .eq("credential_id", data.credentialId)
-      .eq("operation", "anchor_credential")
-      .maybeSingle();
-    if (existingJob) {
-      await (supabaseAdmin as any)
-        .from("credential_anchor_jobs")
-        .update({
-          status: "queued",
-          attempts: 0,
-          last_error: null,
-          next_attempt_at: nowIso,
-        } as never)
-        .eq("id", (existingJob as any).id);
-    } else {
-      await (supabaseAdmin as any)
-        .from("credential_anchor_jobs")
-        .insert({
-          credential_id: data.credentialId,
-          operation: "anchor_credential",
-          status: "queued",
-        } as never);
-    }
-
-    // If the template is anchored, try the submit inline so the user sees a result.
+    // The background worker anchors it on its next run (or once the template is anchored).
     const tplCheck = await isTemplateAnchored(supabaseAdmin, (cred as any).template_id);
-    if (tplCheck.anchored) {
-      const { processCredentialAnchor } = await import("./worker.server");
-      const res = await processCredentialAnchor(data.credentialId);
-      if (res.ok) {
-        // Belt-and-suspenders: ensure the queue row reflects the confirmed anchor
-        // even if a future refactor changes worker behaviour.
-        await (supabaseAdmin as any)
-          .from("credential_anchor_jobs")
-          .update({ status: "done", last_error: null, next_attempt_at: null } as never)
-          .eq("credential_id", data.credentialId)
-          .eq("operation", "anchor_credential");
-      }
-      return {
-        ok: res.ok,
-        repaired: {
-          credential_hash: repaired.credential_hash,
-          learner_commitment: repaired.learner_commitment,
-          template_ref: repaired.template_ref,
-        },
-        anchorResult: res,
-      };
-    }
-
-
     return {
       ok: true,
       repaired: {
@@ -1809,7 +1512,11 @@ export const repairCredentialChainFields = createServerFn({ method: "POST" })
         learner_commitment: repaired.learner_commitment,
         template_ref: repaired.template_ref,
       },
-      anchorResult: { ok: false, skipped: true, error: tplCheck.reason ?? "Template not anchored yet" },
+      anchorResult: {
+        ok: false,
+        queued: true,
+        error: tplCheck.anchored ? null : (tplCheck.reason ?? "Template not anchored yet"),
+      },
     };
   });
 
@@ -1874,206 +1581,12 @@ export const processAnchorQueueFn = createServerFn({ method: "POST" })
       throw new Error("Forbidden");
     }
 
-    const MAX_PER_RUN = 10;
-    const MAX_ATTEMPTS = 5;
-    const CANDIDATE_LIMIT = 200;
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const nowIso = new Date().toISOString();
-
-    const [tplRes, credRes] = await Promise.all([
-      (supabaseAdmin as any)
-        .from("template_anchor_jobs")
-        .select("*")
-        .in("status", ["queued", "failed"])
-        .lt("attempts", MAX_ATTEMPTS)
-        .order("created_at", { ascending: true })
-        .limit(isAdmin ? MAX_PER_RUN : CANDIDATE_LIMIT),
-      (supabaseAdmin as any)
-        .from("credential_anchor_jobs")
-        .select("*")
-        .in("status", ["queued", "failed"])
-        .lt("attempts", MAX_ATTEMPTS)
-        .order("created_at", { ascending: true })
-        .limit(isAdmin ? MAX_PER_RUN : CANDIDATE_LIMIT),
-    ]);
-    if (tplRes.error) throw new Error(tplRes.error.message);
-    if (credRes.error) throw new Error(credRes.error.message);
-
-    // Tenant scoping: non platform admins may only drain jobs owned by their org(s).
-    if (!isAdmin) {
-      const tplIds = Array.from(
-        new Set(((tplRes.data ?? []) as Record<string, any>[]).map((j) => j.template_id).filter(Boolean)),
-      );
-      const credIds = Array.from(
-        new Set(((credRes.data ?? []) as Record<string, any>[]).map((j) => j.credential_id).filter(Boolean)),
-      );
-
-      const ownedTemplates = new Set<string>();
-      const ownedCredentials = new Set<string>();
-
-      if (tplIds.length) {
-        const { data } = await (supabaseAdmin as any)
-          .from("templates")
-          .select("id")
-          .in("id", tplIds)
-          .in("issuer_id", callerOrgIds);
-        for (const r of (data ?? []) as { id: string }[]) ownedTemplates.add(r.id);
-      }
-      if (credIds.length) {
-        const { data } = await (supabaseAdmin as any)
-          .from("credentials")
-          .select("id")
-          .in("id", credIds)
-          .in("issuer_id", callerOrgIds);
-        for (const r of (data ?? []) as { id: string }[]) ownedCredentials.add(r.id);
-      }
-
-      tplRes.data = ((tplRes.data ?? []) as Record<string, any>[])
-        .filter((j) => j.template_id && ownedTemplates.has(j.template_id))
-        .slice(0, MAX_PER_RUN);
-      credRes.data = ((credRes.data ?? []) as Record<string, any>[])
-        .filter((j) => j.credential_id && ownedCredentials.has(j.credential_id))
-        .slice(0, MAX_PER_RUN);
-    }
-
-    const { processCredentialAnchor, processTemplateAnchor } = await import(
-      "@/lib/chain/worker.server"
-    );
-
-    const results: { jobId: string; entity: string; ok: boolean; error?: string }[] = [];
-
-    for (const job of (tplRes.data ?? []) as Record<string, any>[]) {
-      if (job.next_attempt_at && new Date(job.next_attempt_at) > new Date()) continue;
-      await (supabaseAdmin as any)
-        .from("template_anchor_jobs")
-        .update({ status: "running", attempts: (job.attempts ?? 0) + 1, last_attempt_at: nowIso } as never)
-        .eq("id", job.id);
-
-      let res: { ok: boolean; error?: string; txHash?: string };
-      try {
-        res = await processTemplateAnchor(job.template_id, job.template_version ?? "1.0");
-      } catch (e) {
-        res = { ok: false, error: (e as Error).message };
-      }
-
-      const attempts = (job.attempts ?? 0) + 1;
-      const backoffMs = Math.min(60_000 * 2 ** attempts, 60 * 60_000);
-      await (supabaseAdmin as any)
-        .from("template_anchor_jobs")
-        .update({
-          status: res.ok ? "done" : "failed",
-          last_error: res.ok ? null : (res.error ?? "unknown error"),
-          transaction_hash: res.txHash ?? job.transaction_hash ?? null,
-          next_attempt_at: res.ok ? null : new Date(Date.now() + backoffMs).toISOString(),
-        } as never)
-        .eq("id", job.id);
-
-      results.push({ jobId: job.id, entity: "template", ok: res.ok, error: res.error });
-    }
-
-    for (const job of (credRes.data ?? []) as Record<string, any>[]) {
-      if (job.next_attempt_at && new Date(job.next_attempt_at) > new Date()) continue;
-
-      const operation = (job.operation as string | null) ?? "anchor_credential";
-
-      // Supersede jobs are driven by the renewal workflow, never by this loop.
-      if (operation === "supersede_credential") continue;
-
-      // On-chain revocation: separate branch — must never run issuance.
-      if (operation === "revoke_credential") {
-        await (supabaseAdmin as any)
-          .from("credential_anchor_jobs")
-          .update({ status: "running", attempts: (job.attempts ?? 0) + 1, last_attempt_at: nowIso } as never)
-          .eq("id", job.id);
-
-        const { processCredentialRevoke } = await import("@/lib/chain/worker.server");
-        let rres: { ok: boolean; error?: string; txHash?: string };
-        try {
-          rres = await processCredentialRevoke(job.credential_id);
-        } catch (e) {
-          rres = { ok: false, error: (e as Error).message };
-        }
-        const rAttempts = (job.attempts ?? 0) + 1;
-        const rBackoff = Math.min(60_000 * 2 ** rAttempts, 60 * 60_000);
-        await (supabaseAdmin as any)
-          .from("credential_anchor_jobs")
-          .update({
-            status: rres.ok ? "done" : "failed",
-            last_error: rres.ok ? null : (rres.error ?? "unknown error"),
-            transaction_hash: rres.txHash ?? job.transaction_hash ?? null,
-            next_attempt_at: rres.ok ? null : new Date(Date.now() + rBackoff).toISOString(),
-          } as never)
-          .eq("id", job.id);
-        results.push({ jobId: job.id, entity: "credential", ok: rres.ok, error: rres.error });
-        continue;
-      }
-
-      const { data: cred } = await supabaseAdmin
-        .from("credentials")
-        .select("template_id")
-        .eq("id", job.credential_id)
-        .maybeSingle();
-      const templateId = (cred as any)?.template_id as string | null | undefined;
-      let templateBlocked = false;
-      let blockReason = "Waiting for template to be anchored on blockchain.";
-      if (!templateId) {
-        templateBlocked = true;
-        blockReason = "Credential has no template";
-      } else {
-        const { data: tpl } = await supabaseAdmin
-          .from("templates")
-          .select("blockchain_status")
-          .eq("id", templateId)
-          .maybeSingle();
-        if ((tpl as any)?.blockchain_status !== "confirmed") {
-          templateBlocked = true;
-        }
-      }
-
-      if (templateBlocked) {
-        const attempts = (job.attempts ?? 0) + 1;
-        const backoffMs = 2 * 60_000;
-        await (supabaseAdmin as any)
-          .from("credential_anchor_jobs")
-          .update({
-            status: "failed",
-            attempts,
-            last_error: blockReason,
-            last_attempt_at: nowIso,
-            next_attempt_at: new Date(Date.now() + backoffMs).toISOString(),
-          } as never)
-          .eq("id", job.id);
-        results.push({ jobId: job.id, entity: "credential", ok: false, error: blockReason });
-        continue;
-      }
-
-      await (supabaseAdmin as any)
-        .from("credential_anchor_jobs")
-        .update({ status: "running", attempts: (job.attempts ?? 0) + 1, last_attempt_at: nowIso } as never)
-        .eq("id", job.id);
-
-      let res: { ok: boolean; error?: string; txHash?: string };
-      try {
-        res = await processCredentialAnchor(job.credential_id);
-      } catch (e) {
-        res = { ok: false, error: (e as Error).message };
-      }
-
-
-      const attempts = (job.attempts ?? 0) + 1;
-      const backoffMs = Math.min(60_000 * 2 ** attempts, 60 * 60_000);
-      await (supabaseAdmin as any)
-        .from("credential_anchor_jobs")
-        .update({
-          status: res.ok ? "done" : "failed",
-          last_error: res.ok ? null : (res.error ?? "unknown error"),
-          transaction_hash: res.txHash ?? job.transaction_hash ?? null,
-          next_attempt_at: res.ok ? null : new Date(Date.now() + backoffMs).toISOString(),
-        } as never)
-        .eq("id", job.id);
-
-      results.push({ jobId: job.id, entity: "credential", ok: res.ok, error: res.error });
-    }
-
-    return { processed: results.length, results };
+    // Same worker, lock and timeouts as the scheduled run; a second run in parallel is refused.
+    const { runChainWorker } = await import("./queue.server");
+    const summary = await runChainWorker({
+      maxSubmits: 10,
+      budgetMs: 40_000,
+      orgIds: isAdmin ? null : callerOrgIds,
+    });
+    return { ...summary, busy: summary.reason === "busy" };
   });

@@ -92,6 +92,13 @@
       "when": 1797000302978,
       "tag": "0012_protect_automatic_evaluation_completion",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797004249219,
+      "tag": "0013_chain_anchor_worker_claims",
+      "breakpoints": true
     }
   ]
 }

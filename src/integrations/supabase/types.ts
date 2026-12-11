@@ -224,6 +224,25 @@ export type Database = {
           },
         ]
       }
+      chain_worker_lock: {
+        Row: {
+          holder: string | null
+          id: number
+          locked_until: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          holder?: string | null
+          id: number
+          locked_until?: string | null
+        }
+        Update: {
+          holder?: string | null
+          id?: number
+          locked_until?: string | null
+        }
+        Relationships: []
+      }
       credential_anchor_jobs: {
         Row: {
           attempts: number
@@ -232,9 +251,11 @@ export type Database = {
           id: string
           last_attempt_at: string | null
           last_error: string | null
+          locked_at: string | null
           next_attempt_at: string | null
           operation: string
           status: string
+          submitted_at: string | null
           transaction_hash: string | null
           updated_at: string
         }
@@ -246,9 +267,11 @@ export type Database = {
           id?: string
           last_attempt_at?: string | null
           last_error?: string | null
+          locked_at?: string | null
           next_attempt_at?: string | null
           operation?: string
           status?: string
+          submitted_at?: string | null
           transaction_hash?: string | null
           updated_at?: string
         }
@@ -259,9 +282,11 @@ export type Database = {
           id?: string
           last_attempt_at?: string | null
           last_error?: string | null
+          locked_at?: string | null
           next_attempt_at?: string | null
           operation?: string
           status?: string
+          submitted_at?: string | null
           transaction_hash?: string | null
           updated_at?: string
         }
@@ -1314,9 +1339,11 @@ export type Database = {
           id: string
           last_attempt_at: string | null
           last_error: string | null
+          locked_at: string | null
           next_attempt_at: string | null
           operation: string
           status: string
+          submitted_at: string | null
           template_id: string
           template_version: string
           transaction_hash: string | null
@@ -1329,9 +1356,11 @@ export type Database = {
           id?: string
           last_attempt_at?: string | null
           last_error?: string | null
+          locked_at?: string | null
           next_attempt_at?: string | null
           operation?: string
           status?: string
+          submitted_at?: string | null
           template_id: string
           template_version: string
           transaction_hash?: string | null
@@ -1343,9 +1372,11 @@ export type Database = {
           id?: string
           last_attempt_at?: string | null
           last_error?: string | null
+          locked_at?: string | null
           next_attempt_at?: string | null
           operation?: string
           status?: string
+          submitted_at?: string | null
           template_id?: string
           template_version?: string
           transaction_hash?: string | null
@@ -1700,6 +1731,11 @@ export type Database = {
       }
       can_read_qa_document: { Args: { _path: string }; Returns: boolean }
       can_view_profile: { Args: { _profile_id: string }; Returns: boolean }
+      chain_worker_try_lock: {
+        Args: { _holder: string; _ttl_seconds: number }
+        Returns: boolean
+      }
+      chain_worker_unlock: { Args: { _holder: string }; Returns: undefined }
       eval_finalize_attempt: { Args: { _attempt_id: string }; Returns: string }
       eval_finalize_attempt_v2: {
         Args: { _attempt_id: string }

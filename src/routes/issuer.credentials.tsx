@@ -182,8 +182,10 @@ function List() {
           credentialId: renewTarget.id,
           newExpiryDate: new Date(renewExpiry).toISOString(),
         },
-      })) as { ok?: boolean; offChainOnly?: boolean; error?: string };
-      if (res?.ok) {
+      })) as { ok?: boolean; offChainOnly?: boolean; pending?: boolean; error?: string };
+      if (res?.ok && res.pending) {
+        toast.success(t("credentials.toasts.renewalQueued"));
+      } else if (res?.ok) {
         toast.success(
           res.offChainOnly
             ? t("credentials.toasts.renewedOffChain")

@@ -110,8 +110,9 @@ function AnchoringQueuePage() {
 
   const processMut = useMutation({
     mutationFn: () => processQueue(),
-    onSuccess: (res: { processed: number }) => {
-      toast.success(t("anchoringQueue.toasts.processed", { count: res.processed }));
+    onSuccess: (res: { processed: number; busy?: boolean }) => {
+      if (res.busy) toast.info(t("anchoringQueue.toasts.busy"));
+      else toast.success(t("anchoringQueue.toasts.processed", { count: res.processed }));
       qc.invalidateQueries({ queryKey: ["anchor-jobs"] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -134,7 +135,7 @@ function AnchoringQueuePage() {
       if (r.status === "queued") c.queued++;
       else if (r.status === "failed") c.failed++;
       else if (r.status === "done") c.done++;
-      else if (r.status === "running") c.running++;
+      else if (r.status === "running" || r.status === "submitted") c.running++;
     }
     return c;
   }, [rows]);

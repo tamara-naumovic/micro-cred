@@ -112,7 +112,7 @@ export function TemplateBlockchainProofCard({
     setBusy(true);
     try {
       await anchor({ data: { templateId, version: record.template_version } });
-      toast.success("Anchoring submitted");
+      toast.success("Anchoring queued — it is sent to the blockchain within a minute or two");
       await load();
     } catch (e: any) {
       toast.error(e?.message ?? "Anchoring failed");

@@ -570,9 +570,17 @@ Dokument opisuje funkcije sistema iz poslovne perspektive: ko ih izvršava, pod 
 ## 14. Sistemski / cron procesi
 
 ### 14.1 Anchor worker
-- **Uloga:** sistem (`chain/worker.server.ts`).
-- **Rezultat:** uzima `chain_anchor_jobs` u redu, šalje transakcije na Bloxberg, ažurira statuse na šablonima i kredencijalima.
-- **Izuzeci:** retry sa eksponencijalnim povlačenjem na `failed`; ručno otkazivanje moguće (`cancelled`).
+- **Uloga:** sistem (`chain/queue.server.ts`, ruta `api/public/hooks/process-chain-anchors`).
+- **Pokretanje:** zakazani posao (pg_cron) svakog minuta poziva rutu; ruta prihvata samo poziv sa namenskom tajnom za zakazane poslove (`Authorization: Bearer`), nikada publishable/anon ključ. Dugme „Obradi red" na stranici reda sidrenja pokreće isti worker.
+- **Pravilo:** nijedan korisnički zahtev ne šalje transakciju niti čeka potvrdu bloka. Prihvatanje kredencijala, objava šablona, „sidri odmah", ponovni pokušaj, opoziv i obnova samo stavljaju posao u red (`queued`).
+- **Tok posla:** `queued → running → submitted → done | failed`.
+  - *Slanje:* worker preuzima posao atomskim prelazom u `running`, šalje transakciju i odmah upisuje heš transakcije sa statusom `submitted` (posao, kredencijal/šablon i blockchain zapis). Ne čeka rudarenje.
+  - *Potvrda:* naredno pokretanje čita potvrdu transakcije; uspeh → `confirmed` (broj bloka, vreme potvrde), revert → `failed`.
+  - Važi za sidrenje šablona, sidrenje kredencijala, opoziv i zamenu (supersede) pri obnovi. Obnova se nastavlja automatski: po potvrdi zamene u red ulazi supersede originala.
+- **Redosled i zaključavanje:** jedan novčanik → poslovi se obrađuju strogo jedan po jedan (šabloni pa kredencijali, najstariji prvi), najviše 10 slanja po pokretanju, uz lokalno uvećavan nonce. Zaključavanje u bazi (`chain_worker_lock`) sprečava dva paralelna pokretanja. Nova serija se šalje tek kada su sve transakcije prethodne serije potvrđene (Bloxberg čvor ne računa nepotvrđene transakcije u nonce).
+- **Vremenska ograničenja:** svaki RPC poziv ima limit od 15–20 s; jedno pokretanje ima budžet od oko 35 s.
+- **Oporavak:** posao u `running` (ili kredencijal u `submitting`) bez napretka duže od 10 minuta: bez heša transakcije vraća se u `queued`, sa hešom ide na proveru potvrde. Transakcija bez potvrde 15 minuta šalje se ponovo. Ponovna obrada je bezbedna jer provera pre slanja prepoznaje zapis koji je već na lancu („already on chain" → `confirmed`).
+- **Izuzeci:** greške čvora (timeout, mreža, nonce) ne troše pokušaje i ponavljaju se za minut; ostale greške → `failed` uz eksponencijalno povlačenje, najviše 5 pokušaja. Kredencijal čeka dok šablon nije usidren i dok ga nosilac ne prihvati. Ručno otkazivanje moguće (`cancelled`) dok posao nije u toku.
 - **Status:** ✅
 
 ### 14.2 Podsetnici na istek

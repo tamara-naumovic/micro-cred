@@ -22,6 +22,8 @@ export interface RenewalOutcome {
   supersedeTxHash?: string | null;
   error?: string;
   offChainOnly?: boolean;
+  /** True while blockchain steps are still queued for the background worker. */
+  pending?: boolean;
 }
 
 async function audit(
@@ -203,8 +205,10 @@ async function markOriginalSuperseded(
 }
 
 /**
- * Drive a renewal forward: anchor the replacement, wait for confirmation, then
- * supersede the original. Safe to call repeatedly (manual retry).
+ * Drive a renewal forward without touching the chain: it only enqueues the next
+ * job (anchor the replacement, then supersede the original). The background
+ * worker sends the transactions and calls back in here / completeSupersede.
+ * Safe to call repeatedly (manual retry, worker).
  */
 export async function runRenewalWorkflow(
   renewalId: string,
@@ -261,159 +265,113 @@ export async function runRenewalWorkflow(
     };
   }
 
-  // 1) Anchor the replacement (idempotent: skip when already confirmed).
+  // 1) Replacement not confirmed yet: make sure its anchor job is queued.
+  const { enqueueCredentialJob } = await import("./queue.server");
   const { data: replRow } = await supabaseAdmin
     .from("credentials")
     .select("id, chain_status, chain_tx_hash")
     .eq("id", replacementId)
     .maybeSingle();
-  let replacement = (replRow as Record<string, any> | null) ?? {};
+  const replacement = (replRow as Record<string, any> | null) ?? {};
   if (replacement.chain_status !== "confirmed") {
-    const { processCredentialAnchor } = await import("./worker.server");
-    const anchorRes = await processCredentialAnchor(replacementId);
-    if (!anchorRes.ok) {
-      await setRenewal(supabaseAdmin, renewalId, {
-        state: "replacement_pending",
-        last_error: anchorRes.error ?? "Replacement anchoring failed",
-        attempts: (r.attempts ?? 0) + 1,
-      });
-      await audit(supabaseAdmin, actorId, "renewal failed: replacement anchoring", replacementId);
-      return {
-        ok: false,
-        renewalId,
-        replacementCredentialId: replacementId,
-        state: "replacement_pending",
-        error: anchorRes.error ?? "Replacement anchoring failed",
-      };
-    }
-    const { data: refreshed } = await supabaseAdmin
-      .from("credentials")
-      .select("id, chain_status, chain_tx_hash")
-      .eq("id", replacementId)
-      .maybeSingle();
-    replacement = (refreshed as Record<string, any> | null) ?? replacement;
-  }
-
-  if (replacement.chain_status !== "confirmed") {
-    await setRenewal(supabaseAdmin, renewalId, {
-      state: "replacement_pending",
-      last_error: "Replacement is not confirmed on chain yet",
-      attempts: (r.attempts ?? 0) + 1,
-    });
-    return {
-      ok: false,
-      renewalId,
-      replacementCredentialId: replacementId,
-      state: "replacement_pending",
-      error: "Replacement is not confirmed on chain yet",
-    };
-  }
-
-  await setRenewal(supabaseAdmin, renewalId, {
-    state: "supersede_pending",
-    replacement_anchored_at: new Date().toISOString(),
-    supersede_chain_status: "submitting",
-  });
-  await audit(supabaseAdmin, actorId, "replacement credential anchored", replacementId);
-
-  // 2) Supersede the original on-chain via a dedicated job (own operation,
-  // never processed by the regular anchor branch).
-  const { data: existingJob } = await supabaseAdmin
-    .from("credential_anchor_jobs")
-    .select("id")
-    .eq("credential_id", originalId)
-    .eq("operation", "supersede_credential")
-    .maybeSingle();
-  if (existingJob) {
-    await supabaseAdmin
-      .from("credential_anchor_jobs")
-      .update({ status: "running", last_error: null } as never)
-      .eq("id", (existingJob as { id: string }).id);
-  } else {
-    await supabaseAdmin.from("credential_anchor_jobs").insert({
-      credential_id: originalId,
-      operation: "supersede_credential",
-      status: "running",
-    } as never);
-  }
-
-  try {
-    const { submitSupersedeCredential } = await import("./bloxberg.server");
-    const res = await submitSupersedeCredential(originalId, replacementId);
-    await markOriginalSuperseded(supabaseAdmin, originalId, replacementId);
-    await supabaseAdmin
-      .from("credentials")
-      .update({
-        chain_status: "confirmed",
-        chain_error: res.alreadySuperseded ? "Recovered: already superseded on chain" : null,
-      } as never)
-      .eq("id", originalId);
-    await setRenewal(supabaseAdmin, renewalId, {
-      state: "completed",
-      completed_at: new Date().toISOString(),
-      supersede_chain_status: "confirmed",
-      supersede_tx_hash: res.txHash,
-      supersede_block_number: res.blockNumber || null,
-      supersede_confirmed_at: res.confirmedAt,
-      last_error: null,
-    });
-    await supabaseAdmin
-      .from("credential_anchor_jobs")
-      .update({
-        status: "done",
-        transaction_hash: res.txHash,
-        last_attempt_at: res.confirmedAt,
-        last_error: null,
-      } as never)
-      .eq("credential_id", originalId)
-      .eq("operation", "supersede_credential");
-
-    await audit(supabaseAdmin, actorId, "original credential superseded on chain", originalId);
-    await notify(
-      supabaseAdmin,
-      orig.earner_id,
-      "events.credentialRenewed.title",
-      "events.credentialRenewed.body",
-      "Credential renewed",
-      `${orig.title ?? "Credential"} has been replaced by a renewed credential.`,
-      `/earner/credentials/${replacementId}`,
-      { title: orig.title ?? "" },
-    );
-
+    await enqueueCredentialJob(replacementId, "anchor_credential", { resetAttempts: true });
+    await setRenewal(supabaseAdmin, renewalId, { state: "replacement_pending", last_error: null });
     return {
       ok: true,
+      pending: true,
       renewalId,
       replacementCredentialId: replacementId,
-      state: "completed",
-      replacementTxHash: replacement.chain_tx_hash ?? null,
-      supersedeTxHash: res.txHash,
-    };
-  } catch (e) {
-    const msg = (e as Error).message;
-    await setRenewal(supabaseAdmin, renewalId, {
-      state: "supersede_failed",
-      supersede_chain_status: "failed",
-      last_error: msg,
-      attempts: (r.attempts ?? 0) + 1,
-    });
-    await supabaseAdmin
-      .from("credential_anchor_jobs")
-      .update({
-        status: "failed",
-        last_attempt_at: new Date().toISOString(),
-        last_error: msg,
-      } as never)
-      .eq("credential_id", originalId)
-      .eq("operation", "supersede_credential");
-    await audit(supabaseAdmin, actorId, "renewal failed: supersede transaction", originalId);
-    // Original stays Active off-chain; replacement stays Active.
-    return {
-      ok: false,
-      renewalId,
-      replacementCredentialId: replacementId,
-      state: "supersede_failed",
-      replacementTxHash: replacement.chain_tx_hash ?? null,
-      error: msg,
+      state: "replacement_pending",
     };
   }
+
+  // 2) Replacement confirmed: queue the supersede of the original (own operation).
+  await enqueueCredentialJob(originalId, "supersede_credential", { resetAttempts: true });
+  await setRenewal(supabaseAdmin, renewalId, {
+    state: "supersede_pending",
+    replacement_anchored_at: r.replacement_anchored_at ?? new Date().toISOString(),
+    supersede_chain_status: "queued",
+    last_error: null,
+  });
+  if (!r.replacement_anchored_at) {
+    await audit(supabaseAdmin, actorId, "replacement credential anchored", replacementId);
+  }
+  return {
+    ok: true,
+    pending: true,
+    renewalId,
+    replacementCredentialId: replacementId,
+    state: "supersede_pending",
+    replacementTxHash: replacement.chain_tx_hash ?? null,
+  };
+}
+
+async function openRenewalFor(supabaseAdmin: any, originalId: string) {
+  const { data } = await supabaseAdmin
+    .from("credential_renewals")
+    .select("*")
+    .eq("original_credential_id", originalId)
+    .not("state", "in", '("completed","cancelled")')
+    .maybeSingle();
+  return (data as Record<string, any> | null) ?? null;
+}
+
+/** Called by the worker once the supersede transaction is confirmed (or was already on chain). */
+export async function completeSupersede(
+  originalId: string,
+  result: { txHash: string | null; blockNumber: number; recovered: boolean },
+): Promise<void> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const r = await openRenewalFor(supabaseAdmin, originalId);
+  if (!r?.replacement_credential_id) return;
+  const replacementId: string = r.replacement_credential_id;
+  const now = new Date().toISOString();
+  await markOriginalSuperseded(supabaseAdmin, originalId, replacementId);
+  await supabaseAdmin
+    .from("credentials")
+    .update({
+      chain_status: "confirmed",
+      chain_error: result.recovered ? "Recovered: already superseded on chain" : null,
+    } as never)
+    .eq("id", originalId);
+  await setRenewal(supabaseAdmin, r.id, {
+    state: "completed",
+    completed_at: now,
+    supersede_chain_status: "confirmed",
+    supersede_tx_hash: result.txHash ?? r.supersede_tx_hash ?? null,
+    supersede_block_number: result.blockNumber || null,
+    supersede_confirmed_at: now,
+    last_error: null,
+  });
+  const { data: orig } = await supabaseAdmin
+    .from("credentials")
+    .select("title, earner_id")
+    .eq("id", originalId)
+    .maybeSingle();
+  const o = (orig as Record<string, any> | null) ?? {};
+  await audit(supabaseAdmin, r.requested_by ?? null, "original credential superseded on chain", originalId);
+  await notify(
+    supabaseAdmin,
+    o.earner_id,
+    "events.credentialRenewed.title",
+    "events.credentialRenewed.body",
+    "Credential renewed",
+    `${o.title ?? "Credential"} has been replaced by a renewed credential.`,
+    `/earner/credentials/${replacementId}`,
+    { title: o.title ?? "" },
+  );
+}
+
+/** Called by the worker when the supersede transaction failed. Both credentials stay Active. */
+export async function failSupersede(originalId: string, message: string): Promise<void> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const r = await openRenewalFor(supabaseAdmin, originalId);
+  if (!r) return;
+  await setRenewal(supabaseAdmin, r.id, {
+    state: "supersede_failed",
+    supersede_chain_status: "failed",
+    last_error: message,
+    attempts: (r.attempts ?? 0) + 1,
+  });
+  await audit(supabaseAdmin, r.requested_by ?? null, "renewal failed: supersede transaction", originalId);
 }

@@ -41,6 +41,88 @@ export interface AnchorResult {
   alreadyAnchored?: boolean;
 }
 
+/** Every RPC call is bounded; nothing in this module waits for a block to be mined. */
+export const RPC_TIMEOUT_MS = 15_000;
+const SEND_TIMEOUT_MS = 20_000;
+
+export class RpcTimeoutError extends Error {
+  constructor(label: string) {
+    super(`RPC timeout (${label})`);
+    this.name = "RpcTimeoutError";
+  }
+}
+
+export async function withTimeout<T>(promise: Promise<T>, label: string, ms = RPC_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new RpcTimeoutError(label)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * One wallet connection shared by a worker run. `nonce` is tracked locally so
+ * several transactions broadcast in one run get sequential nonces.
+ */
+export interface ChainSession {
+  ethers: typeof import("ethers");
+  provider: import("ethers").JsonRpcProvider;
+  wallet: import("ethers").Wallet;
+  nonce: number | null;
+}
+
+export async function openChainSession(): Promise<ChainSession> {
+  const base = readBase();
+  const ethers = await import("ethers");
+  const request = new ethers.FetchRequest(base.rpcUrl);
+  request.timeout = RPC_TIMEOUT_MS;
+  const provider = new ethers.JsonRpcProvider(request, base.chainId, { staticNetwork: true });
+  const wallet = new ethers.Wallet(base.privateKey, provider);
+  return { ethers, provider, wallet, nonce: null };
+}
+
+/** Broadcast one transaction with the session's next nonce and return its hash without waiting for mining. */
+async function broadcast(
+  s: ChainSession,
+  send: (overrides: { nonce: number }) => Promise<{ hash: string }>,
+): Promise<string> {
+  try {
+    if (s.nonce == null) {
+      s.nonce = await withTimeout(s.provider.getTransactionCount(s.wallet.address, "pending"), "nonce");
+    }
+    const tx = await withTimeout(send({ nonce: s.nonce }), "broadcast", SEND_TIMEOUT_MS);
+    s.nonce += 1;
+    return tx.hash;
+  } catch (e) {
+    s.nonce = null; // re-read from the node before the next send
+    throw e;
+  }
+}
+
+export type TxReceiptState =
+  | { state: "pending" }
+  | { state: "success"; blockNumber: number }
+  | { state: "reverted"; blockNumber: number };
+
+/** Look up a broadcast transaction. "pending" means not mined yet (or unknown to the node). */
+export async function getTxReceipt(txHash: string, session?: ChainSession): Promise<TxReceiptState> {
+  const s = session ?? (await openChainSession());
+  const receipt = await withTimeout(s.provider.getTransactionReceipt(txHash), "receipt");
+  if (!receipt) return { state: "pending" };
+  const blockNumber = Number(receipt.blockNumber ?? 0);
+  return receipt.status === 1 ? { state: "success", blockNumber } : { state: "reverted", blockNumber };
+}
+
+function isCallException(e: unknown): boolean {
+  return (e as { code?: string } | null)?.code === "CALL_EXCEPTION";
+}
+
 // Map of known custom-error selectors → human label. ethers v6 doesn't decode
 // non-standard errors and reports them as "missing revert data". We pre-decode
 // `e.info?.error?.data` (which usually arrives as "Reverted 0x<selector>...")
@@ -201,12 +283,17 @@ export async function getChainAvailability(): Promise<AvailabilityStatus> {
   }
 }
 
-export async function submitCredentialAnchor(record: CredentialAnchorRecord): Promise<AnchorResult> {
-  const base = readBase();
+/**
+ * Broadcast issueCredential and return the tx hash immediately (blockNumber 0).
+ * Confirmation is checked later with getTxReceipt.
+ */
+export async function submitCredentialAnchor(
+  record: CredentialAnchorRecord,
+  session?: ChainSession,
+): Promise<AnchorResult> {
   const address = readCredentialAddress();
-  const ethers = await import("ethers");
-  const provider = new ethers.JsonRpcProvider(base.rpcUrl);
-  const wallet = new ethers.Wallet(base.privateKey, provider);
+  const s = session ?? (await openChainSession());
+  const { ethers, wallet } = s;
   const contract = new ethers.Contract(
     address,
     CredentialRegistryAbi as ConstructorParameters<typeof ethers.Contract>[1],
@@ -218,7 +305,7 @@ export async function submitCredentialAnchor(record: CredentialAnchorRecord): Pr
   // Pre-check: if this credentialId is already on-chain, return early instead
   // of submitting a tx that will revert with CredentialAlreadyExists.
   try {
-    const existing = await contract.getCredential(credentialIdB32);
+    const existing = await withTimeout(contract.getCredential(credentialIdB32), "getCredential");
     const existingDocHash = (existing?.[0] ?? existing?.documentHash) as string | undefined;
     const existingIssuer = (existing?.[3] ?? existing?.issuer) as string | undefined;
     if (existingDocHash && existingDocHash !== "0x" + "00".repeat(32)) {
@@ -244,22 +331,25 @@ export async function submitCredentialAnchor(record: CredentialAnchorRecord): Pr
     // mismatch error we constructed above.
     const msg = (e as Error)?.message ?? "";
     if (msg.startsWith("Credential already exists on chain")) throw e;
+    if (e instanceof RpcTimeoutError) throw e;
     // Otherwise: not found / unknown — proceed to issue.
   }
 
   try {
-    const tx = await contract.issueCredential(
-      credentialIdB32,
-      docHashB32,
-      to0x(record.learnerCommitmentHex),
-      to0x(record.templateRefHex),
-      BigInt(record.expiresAt),
-      record.issuerNameSnapshot,
+    const txHash = await broadcast(s, (overrides) =>
+      contract.issueCredential(
+        credentialIdB32,
+        docHashB32,
+        to0x(record.learnerCommitmentHex),
+        to0x(record.templateRefHex),
+        BigInt(record.expiresAt),
+        record.issuerNameSnapshot,
+        overrides,
+      ),
     );
-    const receipt = await tx.wait(1);
     return {
-      txHash: tx.hash,
-      blockNumber: Number(receipt?.blockNumber ?? 0),
+      txHash,
+      blockNumber: 0,
       issuerAddress: wallet.address,
       contractAddress: address,
     };
@@ -280,12 +370,13 @@ function versionToUint32(version: string): number {
   return 1000;
 }
 
-export async function submitTemplateAnchor(record: TemplateAnchorRecord): Promise<AnchorResult> {
-  const base = readBase();
+export async function submitTemplateAnchor(
+  record: TemplateAnchorRecord,
+  session?: ChainSession,
+): Promise<AnchorResult> {
   const address = readTemplateAddress();
-  const ethers = await import("ethers");
-  const provider = new ethers.JsonRpcProvider(base.rpcUrl);
-  const wallet = new ethers.Wallet(base.privateKey, provider);
+  const s = session ?? (await openChainSession());
+  const { ethers, wallet } = s;
   const contract = new ethers.Contract(
     address,
     TemplateRegistryAbi as ConstructorParameters<typeof ethers.Contract>[1],
@@ -296,7 +387,7 @@ export async function submitTemplateAnchor(record: TemplateAnchorRecord): Promis
 
   // Pre-check: idempotently treat an existing version as already anchored.
   try {
-    const existing = await contract.getTemplate(templateRefB32);
+    const existing = await withTimeout(contract.getTemplate(templateRefB32), "getTemplate");
     const existingDocHash = (existing?.[1] ?? existing?.documentHash) as string | undefined;
     const existingIssuer = (existing?.[2] ?? existing?.issuer) as string | undefined;
     if (existingDocHash && existingDocHash !== "0x" + "00".repeat(32)) {
@@ -319,20 +410,23 @@ export async function submitTemplateAnchor(record: TemplateAnchorRecord): Promis
   } catch (e) {
     const msg = (e as Error)?.message ?? "";
     if (msg.startsWith("Template version already exists")) throw e;
+    if (e instanceof RpcTimeoutError) throw e;
   }
 
   try {
-    const tx = await contract.registerTemplateVersion(
-      templateRefB32,
-      to0x(toBytes32Hex(record.templateIdHex)),
-      docHashB32,
-      versionToUint32(record.version),
-      record.issuerNameSnapshot,
+    const txHash = await broadcast(s, (overrides) =>
+      contract.registerTemplateVersion(
+        templateRefB32,
+        to0x(toBytes32Hex(record.templateIdHex)),
+        docHashB32,
+        versionToUint32(record.version),
+        record.issuerNameSnapshot,
+        overrides,
+      ),
     );
-    const receipt = await tx.wait(1);
     return {
-      txHash: tx.hash,
-      blockNumber: Number(receipt?.blockNumber ?? 0),
+      txHash,
+      blockNumber: 0,
       issuerAddress: wallet.address,
       contractAddress: address,
     };
@@ -366,12 +460,11 @@ export class RevokeConflictError extends Error {
 export async function submitRevokeCredential(
   credentialIdHex: string,
   reasonHashHex?: string,
+  session?: ChainSession,
 ): Promise<RevokeResult> {
-  const base = readBase();
   const address = readCredentialAddress();
-  const ethers = await import("ethers");
-  const provider = new ethers.JsonRpcProvider(base.rpcUrl);
-  const wallet = new ethers.Wallet(base.privateKey, provider);
+  const s = session ?? (await openChainSession());
+  const { ethers, wallet } = s;
   const contract = new ethers.Contract(
     address,
     CredentialRegistryAbi as ConstructorParameters<typeof ethers.Contract>[1],
@@ -383,7 +476,7 @@ export async function submitRevokeCredential(
   // Read-check before writing.
   let record: { exists: boolean; issuer: string; status: number };
   try {
-    const r = await contract.getCredential(credentialB32);
+    const r = await withTimeout(contract.getCredential(credentialB32), "getCredential");
     const documentHash = (r?.[0] ?? r?.documentHash) as string | undefined;
     const issuer = (r?.[3] ?? r?.issuer) as string | undefined;
     const status = Number(r?.[6] ?? r?.status ?? 0);
@@ -392,7 +485,9 @@ export async function submitRevokeCredential(
       issuer: issuer ?? "",
       status,
     };
-  } catch {
+  } catch (e) {
+    // Only a contract revert (CredentialNotFound) means "not on chain"; RPC problems are retried.
+    if (!isCallException(e)) throw e;
     record = { exists: false, issuer: "", status: 0 };
   }
 
@@ -417,11 +512,10 @@ export async function submitRevokeCredential(
 
   // Contract: revokeCredential(bytes32 credentialId, bytes32 reasonHash)
   try {
-    const tx = await contract.revokeCredential(credentialB32, reason);
-    const receipt = await tx.wait(1);
+    const txHash = await broadcast(s, (overrides) => contract.revokeCredential(credentialB32, reason, overrides));
     return {
-      txHash: tx.hash,
-      blockNumber: Number(receipt?.blockNumber ?? 0),
+      txHash,
+      blockNumber: 0,
       issuerAddress: wallet.address,
       contractAddress: address,
       confirmedAt: new Date().toISOString(),
@@ -453,12 +547,11 @@ export class SupersedeConflictError extends Error {
 export async function submitSupersedeCredential(
   originalCredentialId: string,
   replacementCredentialId: string,
+  session?: ChainSession,
 ): Promise<SupersedeResult> {
-  const base = readBase();
   const address = readCredentialAddress();
-  const ethers = await import("ethers");
-  const provider = new ethers.JsonRpcProvider(base.rpcUrl);
-  const wallet = new ethers.Wallet(base.privateKey, provider);
+  const s = session ?? (await openChainSession());
+  const { ethers, wallet } = s;
   const contract = new ethers.Contract(
     address,
     CredentialRegistryAbi as ConstructorParameters<typeof ethers.Contract>[1],
@@ -470,13 +563,14 @@ export async function submitSupersedeCredential(
 
   const readRecord = async (id: string) => {
     try {
-      const r = await contract.getCredential(id);
+      const r = await withTimeout(contract.getCredential(id), "getCredential");
       const documentHash = (r?.[0] ?? r?.documentHash) as string | undefined;
       const issuer = (r?.[3] ?? r?.issuer) as string | undefined;
       const status = Number(r?.[6] ?? r?.status ?? 0);
       const exists = !!documentHash && documentHash !== "0x" + "00".repeat(32) && status !== 0;
       return { exists, issuer: issuer ?? "", status };
-    } catch {
+    } catch (e) {
+      if (!isCallException(e)) throw e;
       return { exists: false, issuer: "", status: 0 };
     }
   };
@@ -517,11 +611,12 @@ export async function submitSupersedeCredential(
   }
 
   try {
-    const tx = await contract.supersedeCredential(originalB32, replacementB32);
-    const receipt = await tx.wait(1);
+    const txHash = await broadcast(s, (overrides) =>
+      contract.supersedeCredential(originalB32, replacementB32, overrides),
+    );
     return {
-      txHash: tx.hash,
-      blockNumber: Number(receipt?.blockNumber ?? 0),
+      txHash,
+      blockNumber: 0,
       issuerAddress: wallet.address,
       contractAddress: address,
       confirmedAt: new Date().toISOString(),

@@ -54,6 +54,7 @@ import { Route as IssuerMicrocredentialTemplatesIndexRouteImport } from './route
 import { Route as IssuerMicrocredentialTemplatesIdRouteImport } from './routes/issuer.microcredential-templates.$id'
 import { Route as IssuerMicrocredentialTemplatesNewRouteImport } from './routes/issuer.microcredential-templates.new'
 import { Route as ApiPublicHooksExpiryRemindersRouteImport } from './routes/api/public/hooks/expiry-reminders'
+import { Route as ApiPublicHooksProcessChainAnchorsRouteImport } from './routes/api/public/hooks/process-chain-anchors'
 import { Route as IssuersIdMicrocredentialTemplatesTemplateIdRouteImport } from './routes/issuers.$id_.microcredential-templates.$templateId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -286,6 +287,12 @@ const ApiPublicHooksExpiryRemindersRoute =
     path: '/api/public/hooks/expiry-reminders',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksProcessChainAnchorsRoute =
+  ApiPublicHooksProcessChainAnchorsRouteImport.update({
+    id: '/api/public/hooks/process-chain-anchors',
+    path: '/api/public/hooks/process-chain-anchors',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const IssuersIdMicrocredentialTemplatesTemplateIdRoute =
   IssuersIdMicrocredentialTemplatesTemplateIdRouteImport.update({
     id: '/issuers/$id_/microcredential-templates/$templateId',
@@ -339,6 +346,7 @@ export interface FileRoutesByFullPath {
   '/issuer/issue/': typeof IssuerIssueIndexRoute
   '/issuer/microcredential-templates/': typeof IssuerMicrocredentialTemplatesIndexRoute
   '/api/public/hooks/expiry-reminders': typeof ApiPublicHooksExpiryRemindersRoute
+  '/api/public/hooks/process-chain-anchors': typeof ApiPublicHooksProcessChainAnchorsRoute
   '/issuers/$id/microcredential-templates/$templateId': typeof IssuersIdMicrocredentialTemplatesTemplateIdRoute
 }
 export interface FileRoutesByTo {
@@ -387,6 +395,7 @@ export interface FileRoutesByTo {
   '/issuer/issue': typeof IssuerIssueIndexRoute
   '/issuer/microcredential-templates': typeof IssuerMicrocredentialTemplatesIndexRoute
   '/api/public/hooks/expiry-reminders': typeof ApiPublicHooksExpiryRemindersRoute
+  '/api/public/hooks/process-chain-anchors': typeof ApiPublicHooksProcessChainAnchorsRoute
   '/issuers/$id/microcredential-templates/$templateId': typeof IssuersIdMicrocredentialTemplatesTemplateIdRoute
 }
 export interface FileRoutesById {
@@ -436,6 +445,7 @@ export interface FileRoutesById {
   '/issuer/issue/': typeof IssuerIssueIndexRoute
   '/issuer/microcredential-templates/': typeof IssuerMicrocredentialTemplatesIndexRoute
   '/api/public/hooks/expiry-reminders': typeof ApiPublicHooksExpiryRemindersRoute
+  '/api/public/hooks/process-chain-anchors': typeof ApiPublicHooksProcessChainAnchorsRoute
   '/issuers/$id_/microcredential-templates/$templateId': typeof IssuersIdMicrocredentialTemplatesTemplateIdRoute
 }
 export interface FileRouteTypes {
@@ -486,6 +496,7 @@ export interface FileRouteTypes {
     | '/issuer/issue/'
     | '/issuer/microcredential-templates/'
     | '/api/public/hooks/expiry-reminders'
+    | '/api/public/hooks/process-chain-anchors'
     | '/issuers/$id/microcredential-templates/$templateId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -534,6 +545,7 @@ export interface FileRouteTypes {
     | '/issuer/issue'
     | '/issuer/microcredential-templates'
     | '/api/public/hooks/expiry-reminders'
+    | '/api/public/hooks/process-chain-anchors'
     | '/issuers/$id/microcredential-templates/$templateId'
   id:
     | '__root__'
@@ -582,6 +594,7 @@ export interface FileRouteTypes {
     | '/issuer/issue/'
     | '/issuer/microcredential-templates/'
     | '/api/public/hooks/expiry-reminders'
+    | '/api/public/hooks/process-chain-anchors'
     | '/issuers/$id_/microcredential-templates/$templateId'
   fileRoutesById: FileRoutesById
 }
@@ -631,6 +644,7 @@ export interface RootRouteChildren {
   IssuerIssueIndexRoute: typeof IssuerIssueIndexRoute
   IssuerMicrocredentialTemplatesIndexRoute: typeof IssuerMicrocredentialTemplatesIndexRoute
   ApiPublicHooksExpiryRemindersRoute: typeof ApiPublicHooksExpiryRemindersRoute
+  ApiPublicHooksProcessChainAnchorsRoute: typeof ApiPublicHooksProcessChainAnchorsRoute
   IssuersIdMicrocredentialTemplatesTemplateIdRoute: typeof IssuersIdMicrocredentialTemplatesTemplateIdRoute
 }
 
@@ -951,6 +965,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksExpiryRemindersRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/process-chain-anchors': {
+      id: '/api/public/hooks/process-chain-anchors'
+      path: '/api/public/hooks/process-chain-anchors'
+      fullPath: '/api/public/hooks/process-chain-anchors'
+      preLoaderRoute: typeof ApiPublicHooksProcessChainAnchorsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/issuers/$id_/microcredential-templates/$templateId': {
       id: '/issuers/$id_/microcredential-templates/$templateId'
       path: '/issuers/$id/microcredential-templates/$templateId'
@@ -1009,6 +1030,8 @@ const rootRouteChildren: RootRouteChildren = {
   IssuerMicrocredentialTemplatesIndexRoute:
     IssuerMicrocredentialTemplatesIndexRoute,
   ApiPublicHooksExpiryRemindersRoute: ApiPublicHooksExpiryRemindersRoute,
+  ApiPublicHooksProcessChainAnchorsRoute:
+    ApiPublicHooksProcessChainAnchorsRoute,
   IssuersIdMicrocredentialTemplatesTemplateIdRoute:
     IssuersIdMicrocredentialTemplatesTemplateIdRoute,
 }

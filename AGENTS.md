@@ -6,3 +6,4 @@
 - Interaction evaluation uses an explicit campaign mode and separate scenario IDs, with allowlisted semantic targets and server finalization; standard mode never consumes interaction scenarios — why: research modes must remain isolated and comparable.
 
 - Interaction progress and auto-completion share server scoring; UI highlights only confirmed checks and refreshes after saved business actions — why: clicks must not substitute for real operations or diverge from exports.
+- Blockchain transactions are only sent by the anchoring worker (src/lib/chain/queue.server.ts, cron route + manual queue run); server functions enqueue jobs and never broadcast or wait for mining, and jobs go queued → running → submitted (tx hash saved) → done/failed under the chain_worker_lock — why: requests get cut off before slow blocks confirm, and one wallet needs sequential nonces.
