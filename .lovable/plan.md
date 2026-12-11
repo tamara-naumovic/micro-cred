@@ -1,10 +1,12 @@
-# Automatsko ocenjivanje Earner evaluacije kroz hover i klik
+# Evaluation v2 — automatsko ocenjivanje kroz hover i klik
 
 ## Predlog modela
 
-Postojeći modul već beleži posete stranicama, pokušaje, pomoć i stvarne promene u bazi, ali nema semantičko praćenje hovera i klikova na pojedinačne kontrole. Predlog je da se postojeći E1–E11 scenariji zadrže, a da se uvede nova verzija uputstava i pravila, npr. `interaction-v1`, bez menjanja starih kampanji i rezultata.
+Postojeći način evaluacije ostaje potpuno očuvan i podrazumevan za sve postojeće kampanje. Novi **Evaluation v2** biće poseban režim koji administrator eksplicitno bira pri kreiranju kampanje; standardna kampanja i Evaluation v2 kampanja moći će da rade nezavisno, sa odvojenim scenarijima, pravilima i izveštajima.
 
-Svaki zadatak se ocenjuje automatski prema tri vrste dokaza:
+Postojeći modul već beleži posete stranicama, pokušaje, pomoć i stvarne promene u bazi, ali nema semantičko praćenje hovera i klikova na pojedinačne kontrole. Evaluation v2 zadržava iste E1–E11 teme, uvodi sopstvenu verziju uputstava `v2` i automatska pravila, bez menjanja starih kampanji, pokušaja i rezultata.
+
+U Evaluation v2 svaki zadatak se ocenjuje automatski prema tri vrste dokaza:
 1. **Hover/fokus:** da li je učesnik zadržao pažnju na traženom polju najmanje 800 ms.
 2. **Klik:** da li je aktivirao određenu kontrolu, npr. „Detalji“, „Nastavi“ ili „Podeli“.
 3. **Serverski dokaz:** za radnje koje menjaju podatke, da li je promena zaista nastala u bazi tokom tog pokušaja.
