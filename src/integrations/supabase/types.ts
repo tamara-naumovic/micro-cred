@@ -1770,6 +1770,7 @@ export type Database = {
         Args: { _token: string }
         Returns: undefined
       }
+      eval_v2_sync_progress: { Args: { _attempt_id: string }; Returns: Json }
       get_credential_visibility: {
         Args: { _share_token: string }
         Returns: {

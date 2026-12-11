@@ -1,3 +1,4 @@
+import { refreshEvaluationProgress } from "./evaluation/progress";
 import {
   createContext,
   useCallback,
@@ -549,6 +550,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         console.error("[store] createApplication", error);
         return;
       }
+      refreshEvaluationProgress();
       await supabase.from("application_timeline").insert({
         application_id: data.id,
         actor_name: earner.name,
@@ -587,6 +589,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (supabase.from("credentials") as unknown as { update: (p: Record<string, unknown>) => { eq: (k: string, v: string) => Promise<{ error: unknown }> } })
       .update(patch).eq("id", credentialId).then(({ error }) => {
       if (error) console.error("[store] updateSharing", error);
+      else refreshEvaluationProgress();
     });
   }, []);
 
@@ -918,7 +921,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ),
     }));
     (async () => {
-      await supabase.from("notifications").update({ read: true }).eq("id", id);
+      const { error } = await supabase.from("notifications").update({ read: true }).eq("id", id);
+      if (!error) refreshEvaluationProgress();
     })();
   }, []);
 

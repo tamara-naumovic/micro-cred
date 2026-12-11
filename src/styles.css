@@ -175,3 +175,10 @@
     letter-spacing: -0.02em;
   }
 }
+
+/* Only server-confirmed interaction evaluation targets get a visual treatment. */
+[data-eval-confirmed="true"] {
+  outline: 2px solid var(--success);
+  outline-offset: 2px;
+  background-color: color-mix(in oklch, var(--success) 18%, var(--background));
+}

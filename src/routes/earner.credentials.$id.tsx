@@ -1,3 +1,4 @@
+import { refreshEvaluationProgress } from "@/lib/evaluation/progress";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -80,6 +81,7 @@ function RealDetail({ credentialId }: { credentialId: string }) {
   async function onToggle(patch: Partial<SharingSettings>) {
     try {
       await updateCredentialSharing(credentialId, patch);
+      refreshEvaluationProgress();
       await qc.invalidateQueries({ queryKey: ["credential", credentialId] });
     } catch (e) {
       toast.error(t("credentialDetail.visibility.saveFailed"), { description: (e as Error).message });
@@ -433,6 +435,7 @@ function AcceptanceBanner({
     setBusy(true);
     try {
       const res = await accept({ data: { credentialId } });
+      refreshEvaluationProgress();
       if ((res as any)?.chainPending) {
         toast.success(t("credentials.toasts.accepted"), {
           description: t("credentials.toasts.acceptedPending"),
@@ -456,6 +459,7 @@ function AcceptanceBanner({
     setBusy(true);
     try {
       await reject({ data: { credentialId, reason: reason.trim() } });
+      refreshEvaluationProgress();
       toast.success(t("credentials.toasts.rejected"));
       setOpen(false);
       setReason("");

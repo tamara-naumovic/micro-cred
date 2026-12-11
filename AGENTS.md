@@ -4,3 +4,5 @@
 - Evaluation outcomes: only server code (security-definer functions/triggers) may set verified/partial outcomes; a guard trigger on evaluation_attempts keeps participants to self-report/not-assessed, and dashboard + XLSX share computeScenarioMetrics over deduplicated events — why: research results must not be fabricated or diverge between views.
 - Participant ID history in earner settings reads only the user's existing evaluation assignments under RLS, independently of the tracking provider — why: finishing or closing a campaign must not hide its ID or restart tracking.
 - Interaction evaluation uses an explicit campaign mode and separate scenario IDs, with allowlisted semantic targets and server finalization; standard mode never consumes interaction scenarios — why: research modes must remain isolated and comparable.
+
+- Interaction progress and auto-completion share server scoring; UI highlights only confirmed checks and refreshes after saved business actions — why: clicks must not substitute for real operations or diverge from exports.

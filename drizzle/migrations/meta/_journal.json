@@ -78,6 +78,20 @@
       "when": 1796999044879,
       "tag": "0010_validate_evaluation_campaign_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797000173490,
+      "tag": "0011_interaction_v2_automatic_completion",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797000302978,
+      "tag": "0012_protect_automatic_evaluation_completion",
+      "breakpoints": true
     }
   ]
 }

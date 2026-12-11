@@ -1,3 +1,4 @@
+import { INTERACTION_INSTRUCTIONS } from "./instructions";
 import { supabase } from "@/integrations/supabase/client";
 import { availableScenarioVersions, loadScenarioVersion, INTERACTION_V2_SCENARIO_VERSION } from "./logic";
 
@@ -10,7 +11,9 @@ export function loadEarnerScenarios<T>(version: string | null | undefined): Prom
       .eq("role", "earner").eq("version", requested).order("sort_order");
     if (error) throw error;
     if (requested === INTERACTION_V2_SCENARIO_VERSION && !data?.length) throw new Error("Evaluation v2 scenarios are unavailable");
-    return data ?? [];
+    return requested === INTERACTION_V2_SCENARIO_VERSION
+      ? (data ?? []).map((row: { code: string }) => ({ ...row, ...INTERACTION_INSTRUCTIONS[row.code] }))
+      : data ?? [];
   });
 }
 

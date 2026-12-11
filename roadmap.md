@@ -12,3 +12,5 @@
 - [x] Add an opt-in Evaluation v2 campaign mode with semantic hover/click/focus tracking and automatic server scoring, preserving the existing standard evaluation unchanged.
 - [x] Add separate interaction-v2 instructions, dashboard/XLSX metrics, and regression verification: 43 tests passed; browser campaign creation, consent, E1 navigation/hover and server verified success passed. Temporary campaign/results removed.
 - [ ] Full positive participant walkthrough for E2–E11 requires suitable test applications, offers and public credentials; no real issuance or blockchain writes were performed for this check.
+
+- [ ] Evaluation v2: success-only confirmation, immediate 800 ms engagement, automatic server completion, clear instructions for all scenarios, regression and browser checks.

@@ -78,6 +78,7 @@ export function EvaluationDrawer() {
   const loc = useLoc();
   const navigate = useNavigate();
   const [confirmFinish, setConfirmFinish] = useState(false);
+  const [completedFeedback, setCompletedFeedback] = useState("");
   if (!ev || ev.assignment?.consent_status !== "accepted") return null;
   const statuses = ev.scenarios.map((s) => scenarioStatus(ev.attempts, s.id));
   const processed = statuses.filter((s) => s === "completed" || s === "skipped").length;
@@ -96,6 +97,11 @@ export function EvaluationDrawer() {
           <SheetTitle>{t("drawer.title")}</SheetTitle>
           <SheetDescription>{t("drawer.intro")}</SheetDescription>
         </SheetHeader>
+        {ev.isInteractionV2 && ev.completedScenario && <div className="mt-4 space-y-2 rounded-md border border-success p-3">
+          <p role="status" className="flex items-center gap-2 text-sm"><CheckCircle2 className="h-4 w-4" />{t("panel.autoCompleted")}</p>
+          <Textarea value={completedFeedback} onChange={(e) => setCompletedFeedback(e.target.value)} placeholder={t("panel.feedback")} />
+          <Button size="sm" variant="outline" onClick={() => { void ev.saveCompletedFeedback(completedFeedback); setCompletedFeedback(""); }}>{t("actions.save")}</Button>
+        </div>}
         <div className="mt-4 text-sm font-medium">{t("drawer.progress", { done: processed, total: ev.scenarios.length })}</div>
         <div className="mt-4 space-y-3">
           {ev.scenarios.map((s, i) => {
@@ -231,6 +237,14 @@ export function EvaluationTaskPanel() {
           ) : (
             <>
               <p className="text-muted-foreground">{loc(s, "situation")}</p>
+              {ev.isInteractionV2 && <div className="space-y-1 text-xs">
+                <p>{t("panel.interactionNote")}</p>
+                <p role="status">{t("panel.progress", { done: Object.values(a.auto_score_details?.checks ?? {}).filter(Boolean).length, total: Object.keys(a.auto_score_details?.checks ?? {}).length })}</p>
+                {Object.entries(a.auto_score_details?.checks ?? {}).map(([key, met]) => <div key={key} className="flex items-center gap-1">
+                  {met ? <CheckCircle2 className="h-3 w-3 text-success-foreground" /> : <span aria-hidden="true">○</span>}
+                  <span>{t(`checks.${key}`)}{met ? ` — ${t("panel.confirmed")}` : ""}</span>
+                </div>)}
+              </div>}
               <ol className="list-decimal space-y-0.5 pl-5">{steps.map((x, i) => <li key={i}>{x}</li>)}</ol>
               <p className="text-xs"><span className="font-medium">{t("panel.success")}:</span> {loc(s, "success")}</p>
               {a.outcome === "verified_success" && (
@@ -248,7 +262,7 @@ export function EvaluationTaskPanel() {
                     <LifeBuoy className="mr-1 h-3.5 w-3.5" />{t("actions.help")}
                   </a>
                 </Button>
-                <Button size="sm" onClick={() => setFinishing(true)}><CheckCircle2 className="mr-1 h-3.5 w-3.5" />{t("actions.finish")}</Button>
+                <Button size="sm" onClick={() => setFinishing(true)}><CheckCircle2 className="mr-1 h-3.5 w-3.5" />{t(ev.isInteractionV2 ? "actions.finishIncomplete" : "actions.finish")}</Button>
               </div>
               <button className="flex w-full items-center justify-center gap-1 text-xs text-muted-foreground underline" onClick={() => ev.setPanelOpen(true)}>
                 <X className="h-3 w-3" /> {t("panel.allScenarios")}

@@ -1,3 +1,4 @@
+import { refreshEvaluationProgress } from "@/lib/evaluation/progress";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useTranslation, Trans } from "react-i18next";
@@ -98,6 +99,7 @@ function List() {
       } else {
         toast.success(t("credentials.toasts.accepted"));
       }
+      refreshEvaluationProgress();
       await refresh();
     } catch (e: any) {
       toast.error(e?.message ?? t("credentials.toasts.couldNotAccept"));
@@ -118,6 +120,7 @@ function List() {
       toast.success(t("credentials.toasts.rejected"));
       setRejectTarget(null);
       setRejectReason("");
+      refreshEvaluationProgress();
       await refresh();
     } catch (e: any) {
       toast.error(e?.message ?? t("credentials.toasts.couldNotReject"));

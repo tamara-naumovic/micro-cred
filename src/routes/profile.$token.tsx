@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { GraduationCap, FileWarning } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -34,7 +34,18 @@ interface PublicCredItem {
 function SharedProfile() {
   const { token } = Route.useParams();
   const hoverStarted = useRef<number | null>(null);
+  const engagementTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (engagementTimer.current) clearTimeout(engagementTimer.current); }, [token]);
+  const beginHover = (interaction: "hover" | "focus", inputModality: "mouse" | "keyboard") => {
+    if (engagementTimer.current) clearTimeout(engagementTimer.current);
+    hoverStarted.current = performance.now();
+    engagementTimer.current = setTimeout(() => {
+      hoverStarted.current = null;
+      void recordPublicEvaluationInteraction({ token, targetKey: "profile.public.count", interaction, durationMs: 800, inputModality });
+    }, 800);
+  };
   const finishHover = (interaction: "hover" | "focus", inputModality: "mouse" | "keyboard") => {
+    if (engagementTimer.current) clearTimeout(engagementTimer.current);
     if (hoverStarted.current == null) return;
     const durationMs = Math.min(30_000, performance.now() - hoverStarted.current);
     hoverStarted.current = null;
@@ -87,9 +98,9 @@ function SharedProfile() {
               className="mt-3 text-xs text-muted-foreground"
               data-eval-target="profile.public.count"
               tabIndex={0}
-              onPointerEnter={(e) => { if (e.pointerType === "mouse") hoverStarted.current = performance.now(); }}
+              onPointerEnter={(e) => { if (e.pointerType === "mouse") beginHover("hover", "mouse"); }}
               onPointerLeave={() => finishHover("hover", "mouse")}
-              onFocus={() => { hoverStarted.current = performance.now(); }}
+              onFocus={() => beginHover("focus", "keyboard")}
               onBlur={() => finishHover("focus", "keyboard")}
               onPointerUp={(e) => {
                 if (e.pointerType === "touch") void recordPublicEvaluationInteraction({ token, targetKey: "profile.public.count", interaction: "click", durationMs: 0, inputModality: "touch" });

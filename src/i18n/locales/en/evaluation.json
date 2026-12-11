@@ -46,7 +46,8 @@
     "help": "Help",
     "finish": "Finish scenario",
     "cancel": "Cancel",
-    "save": "Save"
+    "save": "Save",
+    "finishIncomplete": "End incomplete scenario"
   },
   "panel": {
     "label": "Task",
@@ -56,7 +57,11 @@
     "feedback": "Optional comment",
     "serverNote": "This task is verified automatically from what you did on the platform.",
     "verified": "Verified by the system",
-    "allScenarios": "Show all scenarios"
+    "allScenarios": "Show all scenarios",
+    "autoCompleted": "Scenario completed automatically. You can add an optional comment.",
+    "interactionNote": "Keep the pointer or keyboard focus on the requested field for at least 800 ms. Touch users can tap. Green confirms a server-verified step; the scenario ends automatically when all checks pass.",
+    "progress": "{{done}}/{{total}} criteria confirmed",
+    "confirmed": "Confirmed"
   },
   "help": {
     "saving": "Recording help…",
@@ -163,5 +168,40 @@
     "medianTip": "Median active time of completed attempts; N = number of completed attempts included.",
     "helpRateTip": "Attempts with at least one manual opening / all started attempts.",
     "instructorRateTip": "Attempts with instructor help received / all started attempts. Requests shown separately."
+  },
+  "checks": {
+    "active_metric_engaged": "Active credentials inspected",
+    "credentials_clicked": "My credentials opened",
+    "applications_clicked": "Applications opened",
+    "profile_clicked": "Profile opened",
+    "template_details_clicked": "Template details opened",
+    "issuer_engaged": "Issuer inspected",
+    "prerequisites_engaged": "Prerequisites inspected",
+    "continue_clicked": "Continue selected",
+    "submit_clicked": "Submit selected",
+    "application_created": "Application saved for selected template",
+    "application_clicked": "Application selected",
+    "status_engaged": "Status inspected",
+    "timeline_engaged": "Timeline inspected",
+    "details_clicked": "Credential details opened",
+    "accept_clicked": "Accept selected",
+    "offer_accepted": "Offer acceptance saved",
+    "reject_confirmed": "Rejection confirmed",
+    "offer_rejected_with_reason": "Rejection and reason saved",
+    "different_offer": "Different offer used",
+    "grade_hidden_and_restored": "Grade hidden and restored",
+    "public_view_opened": "Public view opened",
+    "visibility_disabled_and_restored": "Public visibility disabled and restored",
+    "link_copied": "Share link copied",
+    "link_visited": "Credential link visited",
+    "verification_completed": "Live verification executed",
+    "profile_visited": "Profile link visited",
+    "public_count_engaged": "Public credential count inspected",
+    "notification_read": "Notification read",
+    "language_changed_and_restored": "Language changed and restored",
+    "settings_opened": "Language selector opened",
+    "account_menu_clicked": "Account menu opened",
+    "logout_recorded": "Sign-out recorded",
+    "signout_engaged": "Sign-out option inspected"
   }
 }

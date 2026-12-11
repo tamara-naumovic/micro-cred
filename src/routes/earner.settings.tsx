@@ -1,3 +1,4 @@
+import { refreshEvaluationProgress } from "@/lib/evaluation/progress";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
@@ -77,6 +78,7 @@ function LanguageCard() {
     try {
       await saveLang({ data: { language: next } });
       await setAppLanguage(next);
+      refreshEvaluationProgress();
       toast.success(t("language.updated", { ns: "common" }));
     } catch (e) {
       toast.error((e as Error).message || "Failed");

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useRouterState } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { useStore } from "@/lib/store";
+import { confirmedTargets } from "./progress";
 import { loadEarnerScenarios } from "./scenarios";
 import {
   CLIENT_EVENT_TYPES, HEARTBEAT_MS, INSTRUCTOR_DEDUPE_MS, TIMER_DEFINITION_VERSION, INTERACTION_HOVER_MAX_MS,
@@ -18,7 +19,7 @@ export type EvalAttempt = {
   id: string; session_id: string; assignment_id: string; scenario_id: string; attempt_number: number;
   status: string; outcome: string; started_at: string; ended_at: string | null; last_resumed_at: string | null;
   active_duration_ms: number; help_duration_ms: number; help_count: number; instructor_help_count: number;
-  feedback_text: string | null; help_started_at?: string | null; last_heartbeat_at?: string | null; timer_quality?: string;
+  auto_score_details?: { checks?: Record<string, boolean>; missing?: string }; feedback_text: string | null; help_started_at?: string | null; last_heartbeat_at?: string | null; timer_quality?: string;
 };
 type Assignment = { id: string; campaign_id: string; enabled: boolean; consent_status: string; anonymous_export_id: string };
 
@@ -31,6 +32,8 @@ type Ctx = {
   questionnaireUrl: string | null;
   participantId: string;
   isInteractionV2: boolean;
+  completedScenario: EvalAttempt | null;
+  saveCompletedFeedback: (text: string) => Promise<void>;
   panelOpen: boolean;
   setPanelOpen: (v: boolean) => void;
   showInvite: boolean;
@@ -77,7 +80,12 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [postponed, setPostponed] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [completedScenario, setCompletedScenario] = useState<EvalAttempt | null>(null);
   const recovered = useRef(false);
+  const syncProgressRef = useRef<(id: string) => Promise<void>>(async () => {});
+  const activeIdRef = useRef<string | null>(null);
+  const syncing = useRef(new Set<string>());
+  const queuedSync = useRef(new Set<string>());
   const lastInstructor = useRef<Record<string, number>>({});
   const pendingInteractions = useRef(new Set<Promise<unknown>>());
 
@@ -133,6 +141,7 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   const activeAttempt = useMemo(
     () => attempts.find((x) => x.status === "in_progress" || x.status === "paused") ?? null, [attempts]);
+  activeIdRef.current = activeAttempt?.id ?? null;
   const activeScenario = useMemo(
     () => scenarios.find((s) => s.id === activeAttempt?.scenario_id) ?? null, [scenarios, activeAttempt]);
 
@@ -167,6 +176,7 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
     pendingInteractions.current.add(request);
     try {
       const { error } = await request;
+      if (!error) void syncProgressRef.current(activeAttempt.id);
       return !error;
     } finally { pendingInteractions.current.delete(request); }
   }, [activeAttempt, isInteractionV2, pathname]);
@@ -192,6 +202,64 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
     return data as EvalAttempt | null;
   }, [assignment]);
 
+  const syncProgress = useCallback(async (id: string) => {
+    if (!isInteractionV2) return;
+    if (syncing.current.has(id)) { queuedSync.current.add(id); return; }
+    syncing.current.add(id);
+    try {
+      const { error } = await db.rpc("eval_v2_sync_progress", { _attempt_id: id });
+      if (error) return;
+      const { data } = await db.from("evaluation_attempts").select("*").eq("id", id).single();
+      if (!data || activeIdRef.current !== id) return;
+      setAttempts((xs) => xs.map((x) => x.id === id ? data : x));
+      if (data.status === "completed" && data.outcome === "verified_success") {
+        setCompletedScenario(data);
+        setPanelOpen(true);
+      }
+    } finally {
+      syncing.current.delete(id);
+      if (queuedSync.current.delete(id) && activeIdRef.current === id) void syncProgressRef.current(id);
+    }
+  }, [isInteractionV2]);
+  syncProgressRef.current = syncProgress;
+
+  useEffect(() => {
+    if (!isInteractionV2 || !activeAttempt) return;
+    const id = activeAttempt.id;
+    const refresh = () => { void syncProgress(id); };
+    refresh();
+    window.addEventListener("evaluation-business-saved", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("evaluation-business-saved", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [isInteractionV2, activeAttempt?.id, activeAttempt?.status, syncProgress]);
+
+  useEffect(() => {
+    if (!isInteractionV2 || !activeScenario || !activeAttempt) return;
+    const targets = confirmedTargets(activeScenario.code, activeAttempt.auto_score_details?.checks ?? {});
+    const update = () => {
+      document.querySelectorAll<HTMLElement>("[data-eval-target]").forEach((el) => {
+        if (targets.includes(el.dataset.evalTarget ?? "")) el.dataset.evalConfirmed = "true";
+        else delete el.dataset.evalConfirmed;
+      });
+    };
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      document.querySelectorAll<HTMLElement>("[data-eval-confirmed]").forEach((el) => { delete el.dataset.evalConfirmed; });
+    };
+  }, [isInteractionV2, activeScenario, activeAttempt?.auto_score_details, pathname]);
+
+  const saveCompletedFeedback = useCallback(async (text: string) => {
+    if (!completedScenario) return;
+    await patchAttempt(completedScenario.id, { feedback_text: text.trim().slice(0, 2000) || null });
+    setCompletedScenario(null);
+  }, [completedScenario, patchAttempt]);
+
   const freeze = (a: EvalAttempt) => ({
     active_duration_ms: accumulateActive(a.active_duration_ms, a.last_resumed_at, a.status, Date.now()),
     last_resumed_at: null,
@@ -200,6 +268,7 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
   const pause = useCallback(async () => {
     if (!activeAttempt || activeAttempt.status !== "in_progress") return;
     if (isInteractionV2) await Promise.allSettled([...pendingInteractions.current]);
+    if (activeIdRef.current !== activeAttempt.id) return;
     await patchAttempt(activeAttempt.id, { ...freeze(activeAttempt), status: "paused" });
     await logEvent("scenario_paused");
   }, [activeAttempt, patchAttempt, logEvent, isInteractionV2]);
@@ -219,6 +288,7 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(async (s: EvalScenario) => {
     if (!assignment) return null;
+    setCompletedScenario(null);
     if (activeAttempt && activeAttempt.scenario_id === s.id) {
       if (activeAttempt.status === "paused") await resume();
       return s.start_path;
@@ -354,6 +424,8 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
     let modality: "mouse" | "keyboard" | "touch" = "mouse";
     let hover: { el: Element; started: number; route: string } | null = null;
     let focused: { el: Element; started: number; route: string } | null = null;
+    let hoverTimer: number | undefined;
+    let focusTimer: number | undefined;
     const target = (event: Event) => event.target instanceof Element
       ? event.target.closest<HTMLElement>("[data-eval-target]") : null;
     const entity = (el: HTMLElement) => el.dataset.evalEntity || null;
@@ -366,11 +438,17 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
       if (event.pointerType !== "mouse") return;
       const el = target(event);
       if (!el || (event.relatedTarget instanceof Node && el.contains(event.relatedTarget))) return;
+      window.clearTimeout(hoverTimer);
       hover = enter(el, hover);
+      hoverTimer = window.setTimeout(() => {
+        void recordInteraction(el.dataset.evalTarget!, "hover", INTERACTION_HOVER_MIN_MS, "mouse", entity(el));
+        hover = null;
+      }, INTERACTION_HOVER_MIN_MS);
     };
     const onPointerOut = (event: PointerEvent) => {
       const el = target(event);
       if (!el || !hover || hover.el !== el || (event.relatedTarget instanceof Node && el.contains(event.relatedTarget))) return;
+      window.clearTimeout(hoverTimer);
       const duration = Math.min(INTERACTION_HOVER_MAX_MS, performance.now() - hover.started);
       if (duration >= INTERACTION_HOVER_MIN_MS) void recordInteraction(el.dataset.evalTarget!, "hover", duration, "mouse", entity(el), hover.route);
       hover = null;
@@ -378,11 +456,17 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
     const onFocusIn = (event: FocusEvent) => {
       const el = target(event);
       if (!el || modality !== "keyboard") return;
+      window.clearTimeout(focusTimer);
       focused = enter(el, focused);
+      focusTimer = window.setTimeout(() => {
+        void recordInteraction(el.dataset.evalTarget!, "focus", INTERACTION_HOVER_MIN_MS, "keyboard", entity(el));
+        focused = null;
+      }, INTERACTION_HOVER_MIN_MS);
     };
     const onFocusOut = (event: FocusEvent) => {
       const el = target(event);
       if (!el || !focused || focused.el !== el) return;
+      window.clearTimeout(focusTimer);
       const duration = Math.min(INTERACTION_HOVER_MAX_MS, performance.now() - focused.started);
       if (duration >= INTERACTION_HOVER_MIN_MS) void recordInteraction(el.dataset.evalTarget!, "focus", duration, "keyboard", entity(el), focused.route);
       focused = null;
@@ -400,6 +484,7 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
     document.addEventListener("click", onClick, true);
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
+      window.clearTimeout(hoverTimer); window.clearTimeout(focusTimer);
       document.removeEventListener("pointerover", onPointerOver, true);
       document.removeEventListener("pointerout", onPointerOut, true);
       document.removeEventListener("focusin", onFocusIn, true);
@@ -427,8 +512,8 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
         if (isInteractionV2) await recordInteraction("account.signout", "click", 0, "mouse");
         if (isInteractionV2) await Promise.allSettled([...pendingInteractions.current]);
         await db.rpc("eval_record_logout");
-        if (isInteractionV2) await db.rpc("eval_finalize_attempt_v2", { _attempt_id: activeAttempt.id });
-        await patchAttempt(activeAttempt.id, { ...freeze(activeAttempt), status: "completed", ended_at: new Date().toISOString() });
+        if (isInteractionV2) await db.rpc("eval_v2_sync_progress", { _attempt_id: activeAttempt.id });
+        else await patchAttempt(activeAttempt.id, { ...freeze(activeAttempt), status: "completed", ended_at: new Date().toISOString() });
       } else if (activeAttempt.status === "in_progress") {
         await patchAttempt(activeAttempt.id, { ...freeze(activeAttempt), status: "paused" });
       }
@@ -437,7 +522,7 @@ export function EvaluationProvider({ children }: { children: ReactNode }) {
   }, [activeAttempt, activeScenario, isInteractionV2, logEvent, patchAttempt, recordInteraction]);
 
   const value: Ctx | null = assignment ? {
-    assignment, scenarios, attempts, activeAttempt, activeScenario, questionnaireUrl, participantId: assignment.anonymous_export_id, isInteractionV2, panelOpen, setPanelOpen,
+    assignment, scenarios, attempts, activeAttempt, activeScenario, questionnaireUrl, participantId: assignment.anonymous_export_id, isInteractionV2, completedScenario, saveCompletedFeedback, panelOpen, setPanelOpen,
     showInvite: assignment.consent_status === "invited" && !postponed, helpOpen,
     accept, postpone, decline, finishParticipation, start, pause, resume, skip, complete, openHelp, closeHelp, instructorHelp,
   } : null;

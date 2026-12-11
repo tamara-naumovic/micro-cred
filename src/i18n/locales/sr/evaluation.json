@@ -46,7 +46,8 @@
     "help": "Pomoć",
     "finish": "Završi scenario",
     "cancel": "Otkaži",
-    "save": "Sačuvaj"
+    "save": "Sačuvaj",
+    "finishIncomplete": "Završi nepotpun scenario"
   },
   "panel": {
     "label": "Zadatak",
@@ -56,7 +57,11 @@
     "feedback": "Opcioni komentar",
     "serverNote": "Ovaj zadatak se automatski proverava na osnovu onoga što ste uradili na platformi.",
     "verified": "Potvrđeno od strane sistema",
-    "allScenarios": "Prikaži sve scenarije"
+    "allScenarios": "Prikaži sve scenarije",
+    "autoCompleted": "Scenario je automatski završen. Možete dodati opcioni komentar.",
+    "interactionNote": "Zadržite pokazivač ili fokus tastature na traženom polju najmanje 800 ms. Na dodirnom ekranu dodirnite polje. Zelena oznaka potvrđuje serverski proveren korak; scenario se završava automatski kada su svi kriterijumi ispunjeni.",
+    "progress": "{{done}}/{{total}} kriterijuma potvrđeno",
+    "confirmed": "Potvrđeno"
   },
   "help": {
     "saving": "Beležimo pomoć…",
@@ -163,5 +168,40 @@
     "medianTip": "Medijana aktivnog vremena završenih pokušaja; N = broj uključenih završenih pokušaja.",
     "helpRateTip": "Pokušaji sa bar jednim otvaranjem uputstva / svi započeti pokušaji.",
     "instructorRateTip": "Pokušaji sa dobijenom pomoći nastavnika / svi započeti pokušaji. Zahtevi su prikazani posebno."
+  },
+  "checks": {
+    "active_metric_engaged": "Pregledani aktivni kredencijali",
+    "credentials_clicked": "Otvoreni moji kredencijali",
+    "applications_clicked": "Otvorene prijave",
+    "profile_clicked": "Otvoren profil",
+    "template_details_clicked": "Otvoreni detalji šablona",
+    "issuer_engaged": "Pregledan izdavalac",
+    "prerequisites_engaged": "Pregledani preduslovi",
+    "continue_clicked": "Kliknuto na nastavak",
+    "submit_clicked": "Kliknuto na podnošenje",
+    "application_created": "Sačuvana prijava za izabrani šablon",
+    "application_clicked": "Izabrana prijava",
+    "status_engaged": "Pregledan status",
+    "timeline_engaged": "Pregledana vremenska linija",
+    "details_clicked": "Otvoreni detalji kredencijala",
+    "accept_clicked": "Kliknuto na prihvatanje",
+    "offer_accepted": "Sačuvano prihvatanje ponude",
+    "reject_confirmed": "Potvrđeno odbijanje",
+    "offer_rejected_with_reason": "Sačuvani odbijanje i razlog",
+    "different_offer": "Korišćena druga ponuda",
+    "grade_hidden_and_restored": "Ocena sakrivena i ponovo prikazana",
+    "public_view_opened": "Otvoren javni prikaz",
+    "visibility_disabled_and_restored": "Javna vidljivost isključena i vraćena",
+    "link_copied": "Kopiran link za deljenje",
+    "link_visited": "Posećen link kredencijala",
+    "verification_completed": "Izvršena provera na blokčejnu",
+    "profile_visited": "Posećen link profila",
+    "public_count_engaged": "Pregledan broj javnih kredencijala",
+    "notification_read": "Pročitano obaveštenje",
+    "language_changed_and_restored": "Jezik promenjen i vraćen",
+    "settings_opened": "Otvoren izbor jezika",
+    "account_menu_clicked": "Otvoren meni naloga",
+    "logout_recorded": "Zabeležena odjava",
+    "signout_engaged": "Pregledana opcija odjave"
   }
 }
